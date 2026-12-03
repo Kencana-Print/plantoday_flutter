@@ -18,6 +18,12 @@ import '../screens/home/home_screen.dart';
 import '../screens/kurir/kurir_menu_screen.dart';
 import '../screens/kurir/proses_pengiriman_screen.dart';
 import '../screens/kurir/tambah_pengiriman_screen.dart';
+import '../screens/map/map_detail_screen.dart';
+import '../screens/map/map_form_screen.dart';
+import '../screens/map/map_list_screen.dart';
+import '../screens/sales_order/sales_order_detail_screen.dart';
+import '../screens/sales_order/sales_order_form_screen.dart';
+import '../screens/sales_order/sales_order_list_screen.dart';
 import '../screens/penawaran/cari_nomor_penawaran_screen.dart';
 import '../screens/penawaran/cari_perusahaan_screen.dart';
 import '../screens/penawaran/cari_sales_screen.dart';
@@ -298,6 +304,95 @@ final routerProvider = Provider<GoRouter>((ref) {
             ],
           ),
         ],
+      ),
+
+      // Top-level Shared Master Pickers
+      GoRoute(
+        path: '/cari-sales',
+        name: 'top-cari-sales',
+        builder: (context, state) {
+          final keyword = state.extra as String?;
+          return CariSalesScreen(initialKeyword: keyword);
+        },
+      ),
+      GoRoute(
+        path: '/cari-perusahaan',
+        name: 'top-cari-perusahaan',
+        builder: (context, state) => const CariPerusahaanScreen(),
+      ),
+
+      // Modul Memo Approval Produk (MAP)
+      GoRoute(
+        path: '/map',
+        name: 'map',
+        builder: (context, state) => const MapListScreen(),
+        routes: [
+          GoRoute(
+            path: 'tambah',
+            name: 'map-tambah',
+            builder: (context, state) {
+              final extra = state.extra as Map<String, dynamic>?;
+              return MapFormScreen(initialData: extra);
+            },
+          ),
+          GoRoute(
+            path: 'edit/:nomor',
+            name: 'map-edit',
+            builder: (context, state) {
+              final raw = state.pathParameters['nomor'] ?? '';
+              final nomor = (state.extra as String?) ?? Uri.decodeComponent(raw);
+              return MapFormScreen(nomor: nomor);
+            },
+          ),
+          GoRoute(
+            path: 'detail/:nomor',
+            name: 'map-detail',
+            builder: (context, state) {
+              final raw = state.pathParameters['nomor'] ?? '';
+              final nomor = (state.extra as String?) ?? Uri.decodeComponent(raw);
+              return MapDetailScreen(nomor: nomor);
+            },
+          ),
+        ],
+      ),
+
+      // Modul Sales Order (SO)
+      GoRoute(
+        path: '/so',
+        name: 'so',
+        builder: (context, state) => const SalesOrderListScreen(),
+        routes: [
+          GoRoute(
+            path: 'tambah',
+            name: 'so-tambah',
+            builder: (context, state) {
+              final extra = state.extra as Map<String, dynamic>?;
+              return SalesOrderFormScreen(initialData: extra);
+            },
+          ),
+          GoRoute(
+            path: 'edit/:nomor',
+            name: 'so-edit',
+            builder: (context, state) {
+              final raw = state.pathParameters['nomor'] ?? '';
+              final nomor = (state.extra as String?) ?? Uri.decodeComponent(raw);
+              return SalesOrderFormScreen(nomor: nomor);
+            },
+          ),
+          GoRoute(
+            path: 'detail/:nomor',
+            name: 'so-detail',
+            builder: (context, state) {
+              final raw = state.pathParameters['nomor'] ?? '';
+              final nomor = (state.extra as String?) ?? Uri.decodeComponent(raw);
+              return SalesOrderDetailScreen(nomor: nomor);
+            },
+          ),
+        ],
+      ),
+      GoRoute(
+        path: '/sales-order',
+        redirect: (context, state) => '/so',
       ),
 
       // Modul Tracking

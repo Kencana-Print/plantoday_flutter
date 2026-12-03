@@ -63,6 +63,7 @@ app.*.map.json
 *.keystore
 **/key.properties
 deploy/
+.opencode
 
 >>>>>>> 55aaa959cc7a23726cfb6635baca6d272bc884ba
 

@@ -344,8 +344,6 @@ class _PermintaanHargaListScreenState
       'NEGO',
       'BELUM DIVERIFIKASI',
       'BELUM_DIVERIFIKASI',
-      'DONE',
-      'SELESAI',
     ];
     if (!allowed.contains(status)) return false;
 

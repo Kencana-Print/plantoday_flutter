@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -12,6 +13,37 @@ import '../../widgets/customer_picker_modal.dart';
 import '../../widgets/ui/app_button.dart';
 import '../../widgets/ui/app_card.dart';
 
+String _formatRibuan(num value) {
+  return NumberFormat('#,###', 'id_ID').format(value.toInt());
+}
+
+class _ThousandsSeparatorInputFormatter extends TextInputFormatter {
+  const _ThousandsSeparatorInputFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final digits = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.isEmpty) {
+      return const TextEditingValue(
+        text: '',
+        selection: TextSelection.collapsed(offset: 0),
+      );
+    }
+    final number = int.tryParse(digits);
+    if (number == null) return oldValue;
+    final formatted = _formatRibuan(number);
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+  }
+}
+
+const _thousandsSeparatorInputFormatter = _ThousandsSeparatorInputFormatter();
+
 class DraftDetailItem {
   final TextEditingController namaBarangController;
   final TextEditingController bahanController;
@@ -23,6 +55,8 @@ class DraftDetailItem {
 
   String noPermintaan = '';
   String nomorKalkulasi = '';
+  String ketKalkulasi = '';
+  double hargaKalkulasi = 0.0;
   bool isIncludePpn = false;
 
   DraftDetailItem()
@@ -179,8 +213,11 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
           it.qtyController.text =
               d.qty > 0 ? (d.qty == d.qty.roundToDouble() ? d.qty.toInt().toString() : d.qty.toString()) : '1';
           it.hargaController.text =
-              d.harga > 0 ? d.harga.toInt().toString() : '0';
+              d.harga > 0 ? _formatRibuan(d.harga) : '0';
           it.noPermintaan = d.minta;
+          it.hargaKalkulasi = d.hargaKalkulasi;
+          it.nomorKalkulasi = d.nomorKalkulasi;
+          it.ketKalkulasi = d.ketKalkulasi;
           _items.add(it);
         }
       } else {
@@ -512,8 +549,10 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
                                   target.panjangController.text = panjang;
                                   target.lebarController.text = lebar;
                                   target.qtyController.text = qty;
-                                  target.hargaController.text = hrgRef.toInt().toString();
+                                  target.hargaController.text = _formatRibuan(hrgRef);
+                                  target.hargaKalkulasi = hrgRef;
                                   target.nomorKalkulasi = item['nomor_kalkulasi']?.toString() ?? '';
+                                  target.ketKalkulasi = item['ket_kalkulasi']?.toString() ?? '';
                                   target.isIncludePpn = isIncPpn;
 
                                   // Otomatis sinkronkan PPN dan Kunci Customer
@@ -547,6 +586,90 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
             ),
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildKalkulasiHint(
+    DraftDetailItem it,
+    NumberFormat currencyFormat,
+  ) {
+    final qty = double.tryParse(it.qtyController.text.trim()) ?? 0.0;
+    final currentHarga = double.tryParse(
+          it.hargaController.text.replaceAll(RegExp(r'[^0-9]'), ''),
+        ) ??
+        0.0;
+    final hasKalkulasi = it.hargaKalkulasi > 0;
+    final totalKalkulasi = it.hargaKalkulasi * (qty > 0 ? qty : 1);
+    final needsApply =
+        hasKalkulasi && currentHarga.toInt() != it.hargaKalkulasi.toInt();
+
+    final metaParts = <String>[
+      if (it.nomorKalkulasi.isNotEmpty) it.nomorKalkulasi,
+      if (it.ketKalkulasi.isNotEmpty) it.ketKalkulasi,
+    ];
+    final metaText = metaParts.isNotEmpty ? ' (${metaParts.join(' • ')})' : '';
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: hasKalkulasi ? const Color(0xFFEEF2FF) : const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color:
+              hasKalkulasi ? const Color(0xFFC7D2FE) : const Color(0xFFFDE68A),
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            hasKalkulasi ? Icons.calculate_outlined : Icons.info_outline_rounded,
+            size: 15,
+            color: hasKalkulasi
+                ? const Color(0xFF4F46E5)
+                : const Color(0xFFD97706),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              hasKalkulasi
+                  ? 'Nominal kalkulasi: ${currencyFormat.format(it.hargaKalkulasi)}/pcs'
+                      '${qty > 0 ? ' (Total ${currencyFormat.format(totalKalkulasi)})' : ''}$metaText'
+                  : 'Terhubung ke ${it.noPermintaan}, nominal kalkulasi masih Rp 0.',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: hasKalkulasi
+                    ? const Color(0xFF312E81)
+                    : const Color(0xFF92400E),
+              ),
+            ),
+          ),
+          if (needsApply) ...[
+            const SizedBox(width: 8),
+            InkWell(
+              onTap: () => setState(() {
+                it.hargaController.text = _formatRibuan(it.hargaKalkulasi);
+              }),
+              borderRadius: BorderRadius.circular(6),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF4F46E5),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Text(
+                  'Pakai',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -655,7 +778,7 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
 
       if (resultNomor != null) {
         AppToast.success(context, 'Surat penawaran $resultNomor berhasil dibuat');
-        context.pushReplacement('/penawaran/$resultNomor');
+        context.pushReplacement('/penawaran/${Uri.encodeComponent(resultNomor)}');
       } else {
         AppToast.error(context, 'Gagal membuat surat penawaran harga');
       }
@@ -1221,15 +1344,23 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
                                   child: TextFormField(
                                     controller: it.hargaController,
                                     keyboardType: TextInputType.number,
+                                    inputFormatters: const [
+                                      _thousandsSeparatorInputFormatter,
+                                    ],
                                     onChanged: (_) => setState(() {}),
                                     decoration: const InputDecoration(
                                       labelText: 'Harga Satuan (Rp) *',
+                                      prefixText: 'Rp ',
                                       hintText: '0',
                                     ),
                                   ),
                                 ),
                               ],
                             ),
+                            if (it.noPermintaan.isNotEmpty || it.hargaKalkulasi > 0) ...[
+                              const SizedBox(height: 8),
+                              _buildKalkulasiHint(it, currencyFormat),
+                            ],
                           ],
                         ),
                       ),

@@ -11,6 +11,7 @@ import '../../core/constants/app_constants.dart';
 import '../../core/utils/app_toast.dart';
 import '../../core/utils/image_compress_helper.dart';
 import '../../core/utils/responsive_helper.dart';
+import '../../core/utils/selongsong_keterangan.dart';
 import '../../engines/ongkir_engine.dart';
 import '../../models/permintaan_harga_model.dart';
 import '../../providers/auth_provider.dart';
@@ -561,19 +562,22 @@ class _PermintaanHargaFormScreenState
       _mmtIsNetto = true;
     }
 
-    // Deteksi Selongsong MMT
+    // Deteksi Selongsong MMT (format baru: "Plus Selongsong Vertikal & Horizontal")
     final upperKet = rawKet.toUpperCase();
-    if (upperKet.contains('SELONGSONG (V & H)') ||
-        (upperKet.contains('SELONGSONG') &&
-            upperKet.contains('V') &&
-            upperKet.contains('H'))) {
+    final hasVertKet =
+        upperKet.contains('SELONGSONG VERTIKAL') ||
+        upperKet.contains('SELONGSONG V');
+    final hasHorizKet =
+        upperKet.contains('SELONGSONG HORIZONTAL') ||
+        upperKet.contains('SELONGSONG H');
+    if (upperKet.contains('SELONGSONG VERTIKAL & HORIZONTAL') ||
+        upperKet.contains('SELONGSONG (V & H)') ||
+        (hasVertKet && hasHorizKet)) {
       _mmtSelongsongVert = true;
       _mmtSelongsongHoriz = true;
-    } else if (upperKet.contains('SELONGSONG V') ||
-        upperKet.contains('SELONGSONG VERTIKAL')) {
+    } else if (hasVertKet) {
       _mmtSelongsongVert = true;
-    } else if (upperKet.contains('SELONGSONG H') ||
-        upperKet.contains('SELONGSONG HORIZONTAL')) {
+    } else if (hasHorizKet) {
       _mmtSelongsongHoriz = true;
     }
 
@@ -1150,22 +1154,11 @@ class _PermintaanHargaFormScreenState
   }
 
   void _syncSelongsongKet(bool vert, bool horiz) {
-    final hasSelongsong = vert || horiz;
-    String current = _keteranganController.text.trim();
-    if (hasSelongsong) {
-      if (!current.toLowerCase().contains('plus selongsong')) {
-        _keteranganController.text = current.isEmpty
-            ? 'Plus Selongsong'
-            : '$current, Plus Selongsong';
-      }
-    } else {
-      current = current.replaceAll(
-        RegExp(r',?\s*Plus Selongsong', caseSensitive: false),
-        '',
-      );
-      current = current.replaceAll(RegExp(r'^,\s*'), '').trim();
-      _keteranganController.text = current;
-    }
+    _keteranganController.text = buildSelongsongKeterangan(
+      _keteranganController.text,
+      vert: vert,
+      horiz: horiz,
+    );
   }
 
   // --- LOGIC TOGGLE PPN REAKTIF ---
@@ -1402,7 +1395,7 @@ class _PermintaanHargaFormScreenState
               : '';
           String selText = '';
           if (_mmtSelongsongVert && _mmtSelongsongHoriz) {
-            selText = ' + Plus Selongsong (V & H)';
+            selText = ' + Plus Selongsong Vertikal & Horizontal';
           } else if (_mmtSelongsongVert) {
             selText = ' + Plus Selongsong Vertikal';
           } else if (_mmtSelongsongHoriz) {
@@ -7842,7 +7835,7 @@ class _PermintaanHargaFormScreenState
       } else if (_mmtSelongsongVert || _mmtSelongsongHoriz) {
         extraLabel = 'OPSI CETAK';
         if (_mmtSelongsongVert && _mmtSelongsongHoriz) {
-          extraValue = 'Selongsong (V & H)';
+          extraValue = 'Selongsong Vertikal & Horizontal';
         } else if (_mmtSelongsongVert) {
           extraValue = 'Selongsong Vertikal';
         } else {
@@ -10420,7 +10413,7 @@ class _PermintaanHargaFormScreenState
         : '';
     String selText = '';
     if (_mmtSelongsongVert && _mmtSelongsongHoriz) {
-      selText = ' + Plus Selongsong (V & H)';
+      selText = ' + Plus Selongsong Vertikal & Horizontal';
     } else if (_mmtSelongsongVert) {
       selText = ' + Plus Selongsong Vertikal';
     } else if (_mmtSelongsongHoriz) {

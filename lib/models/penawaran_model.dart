@@ -193,6 +193,9 @@ class PenawaranDetailItem {
   final String status;
   final String ketBatal;
   final String ketConfirm;
+  final double hargaKalkulasi;
+  final String nomorKalkulasi;
+  final String ketKalkulasi;
 
   const PenawaranDetailItem({
     required this.id,
@@ -210,6 +213,9 @@ class PenawaranDetailItem {
     this.status = '',
     this.ketBatal = '',
     this.ketConfirm = '',
+    this.hargaKalkulasi = 0.0,
+    this.nomorKalkulasi = '',
+    this.ketKalkulasi = '',
   });
 
   factory PenawaranDetailItem.fromJson(Map<String, dynamic> json) {
@@ -231,6 +237,9 @@ class PenawaranDetailItem {
       status: json['status']?.toString() ?? '',
       ketBatal: json['ket_batal']?.toString() ?? '',
       ketConfirm: json['ket_confirm']?.toString() ?? '',
+      hargaKalkulasi: (json['harga_kalkulasi'] as num?)?.toDouble() ?? 0.0,
+      nomorKalkulasi: json['nomor_kalkulasi']?.toString() ?? '',
+      ketKalkulasi: json['ket_kalkulasi']?.toString() ?? '',
     );
   }
 }

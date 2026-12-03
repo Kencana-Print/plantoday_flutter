@@ -4,23 +4,26 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../models/customer_model.dart';
 import '../repositories/customer_repository.dart';
+import '../repositories/lookup_repository.dart';
 
 /// Fungsi pemanggil master modal pemilih customer.
 /// Mengembalikan [CustomerModel] jika dipilih, atau `null` jika dibatalkan.
 Future<CustomerModel?> showCustomerPickerModal(
   BuildContext context, {
   WidgetRef? ref,
+  bool useErpLookup = false,
 }) async {
   return showModalBottomSheet<CustomerModel>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (ctx) => const _CustomerPickerSheet(),
+    builder: (ctx) => _CustomerPickerSheet(useErpLookup: useErpLookup),
   );
 }
 
 class _CustomerPickerSheet extends ConsumerStatefulWidget {
-  const _CustomerPickerSheet();
+  final bool useErpLookup;
+  const _CustomerPickerSheet({this.useErpLookup = false});
 
   @override
   ConsumerState<_CustomerPickerSheet> createState() =>
@@ -28,15 +31,19 @@ class _CustomerPickerSheet extends ConsumerStatefulWidget {
 }
 
 class _CustomerPickerSheetState extends ConsumerState<_CustomerPickerSheet> {
+  static const int _pageLimit = 20;
   final _searchController = TextEditingController();
   List<CustomerModel> _customers = [];
   bool _isLoading = false;
+  int _page = 1;
+  int _total = 0;
+  bool _hasNext = false;
   Timer? _debounceTimer;
 
   @override
   void initState() {
     super.initState();
-    _fetchCustomers();
+    _fetchCustomers(page: 1);
   }
 
   @override
@@ -49,15 +56,34 @@ class _CustomerPickerSheetState extends ConsumerState<_CustomerPickerSheet> {
   void _onSearchChanged(String query) {
     _debounceTimer?.cancel();
     _debounceTimer = Timer(const Duration(milliseconds: 300), () {
-      _fetchCustomers(query);
+      _fetchCustomers(query: query, page: 1);
     });
   }
 
-  Future<void> _fetchCustomers([String? query]) async {
+  Future<void> _fetchCustomers({String? query, int page = 1}) async {
     setState(() => _isLoading = true);
-    final repo = ref.read(customerRepositoryProvider);
     final q = query?.trim() ?? _searchController.text.trim();
 
+    if (widget.useErpLookup) {
+      final lookupRepo = ref.read(lookupRepositoryProvider);
+      final res = await lookupRepo.searchCustomerPaged(
+        search: q,
+        page: page,
+        limit: _pageLimit,
+      );
+      if (mounted) {
+        setState(() {
+          _customers = res.items;
+          _page = res.page;
+          _total = res.total;
+          _hasNext = res.hasNext;
+          _isLoading = false;
+        });
+      }
+      return;
+    }
+
+    final repo = ref.read(customerRepositoryProvider);
     final results = q.isNotEmpty
         ? await repo.searchCustomer(q)
         : await repo.getRekapCalonCustomer();
@@ -65,6 +91,9 @@ class _CustomerPickerSheetState extends ConsumerState<_CustomerPickerSheet> {
     if (mounted) {
       setState(() {
         _customers = results;
+        _page = page;
+        _total = results.length;
+        _hasNext = (page * _pageLimit) < results.length;
         _isLoading = false;
       });
     }
@@ -72,12 +101,27 @@ class _CustomerPickerSheetState extends ConsumerState<_CustomerPickerSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final totalPages = _total > 0
+        ? ((_total + _pageLimit - 1) ~/ _pageLimit)
+        : 1;
+    final safePage = widget.useErpLookup ? _page : _page.clamp(1, totalPages);
+    final displayItems = widget.useErpLookup
+        ? _customers
+        : _customers
+            .skip((safePage - 1) * _pageLimit)
+            .take(_pageLimit)
+            .toList();
+    final canPrev = safePage > 1 && !_isLoading;
+    final canNext = (widget.useErpLookup ? _hasNext : safePage < totalPages) &&
+        !_isLoading;
+
     return Container(
       decoration: const BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+      padding: EdgeInsets.fromLTRB(20, 12, 20, 16 + bottomInset),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -162,19 +206,24 @@ class _CustomerPickerSheetState extends ConsumerState<_CustomerPickerSheet> {
                     ),
                   ),
                 ),
-                if (_searchController.text.isNotEmpty)
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () {
-                      _searchController.clear();
-                      _fetchCustomers();
-                    },
-                    child: const Icon(
-                      Icons.close_rounded,
-                      size: 18,
-                      color: Color(0xFF64748B),
-                    ),
-                  ),
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: _searchController,
+                  builder: (context, value, _) {
+                    if (value.text.isEmpty) return const SizedBox.shrink();
+                    return GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        _searchController.clear();
+                        _fetchCustomers(query: '', page: 1);
+                      },
+                      child: const Icon(
+                        Icons.close_rounded,
+                        size: 18,
+                        color: Color(0xFF64748B),
+                      ),
+                    );
+                  },
+                ),
               ],
             ),
           ),
@@ -183,7 +232,7 @@ class _CustomerPickerSheetState extends ConsumerState<_CustomerPickerSheet> {
           // Customer List
           ConstrainedBox(
             constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(context).size.height * 0.55,
+              maxHeight: MediaQuery.of(context).size.height * 0.48,
             ),
             child: _isLoading
                 ? const Center(
@@ -194,7 +243,7 @@ class _CustomerPickerSheetState extends ConsumerState<_CustomerPickerSheet> {
                       ),
                     ),
                   )
-                : _customers.isEmpty
+                : displayItems.isEmpty
                     ? Padding(
                         padding: const EdgeInsets.all(24),
                         child: Column(
@@ -233,11 +282,11 @@ class _CustomerPickerSheetState extends ConsumerState<_CustomerPickerSheet> {
                       )
                     : ListView.separated(
                         shrinkWrap: true,
-                        itemCount: _customers.length,
+                        itemCount: displayItems.length,
                         separatorBuilder: (ctx, i) =>
                             const Divider(height: 1, color: Color(0xFFF1F5F9)),
                         itemBuilder: (ctx, i) {
-                          final c = _customers[i];
+                          final c = displayItems[i];
                           return ListTile(
                             contentPadding: const EdgeInsets.symmetric(
                               horizontal: 6,
@@ -299,6 +348,76 @@ class _CustomerPickerSheetState extends ConsumerState<_CustomerPickerSheet> {
                           );
                         },
                       ),
+          ),
+          const SizedBox(height: 8),
+          const Divider(height: 1, color: Color(0xFFF1F5F9)),
+          const SizedBox(height: 6),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                _total > 0 ? 'Total: $_total data' : '${displayItems.length} data',
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: Color(0xFF64748B),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                    icon: Icon(
+                      Icons.chevron_left_rounded,
+                      size: 22,
+                      color: canPrev ? const Color(0xFF0F172A) : const Color(0xFFCBD5E1),
+                    ),
+                    onPressed: canPrev
+                        ? () {
+                            if (widget.useErpLookup) {
+                              _fetchCustomers(page: safePage - 1);
+                            } else {
+                              setState(() => _page = safePage - 1);
+                            }
+                          }
+                        : null,
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Text(
+                      totalPages > 1 ? 'Hal $safePage / $totalPages' : 'Hal $safePage',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF1E293B),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                    icon: Icon(
+                      Icons.chevron_right_rounded,
+                      size: 22,
+                      color: canNext ? const Color(0xFF0F172A) : const Color(0xFFCBD5E1),
+                    ),
+                    onPressed: canNext
+                        ? () {
+                            if (widget.useErpLookup) {
+                              _fetchCustomers(page: safePage + 1);
+                            } else {
+                              setState(() => _page = safePage + 1);
+                            }
+                          }
+                        : null,
+                  ),
+                ],
+              ),
+            ],
           ),
         ],
       ),

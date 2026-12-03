@@ -21,9 +21,12 @@ class ApiConfig {
 
   // Penawaran & Tracking
   static const String penawaran = '/penawaran';
+  static const String map = '/map';
+  static const String salesOrder = '/so';
   static const String trackingPenawaran = '/tracking-penawaran';
   static const String trackingMap = '/tracking-map';
   static const String trackingSpk = '/tracking-spk';
+  static const String lookups = '/lookups';
 
   // Permintaan Harga & Potensi
   static const String permintaanHarga = '/permintaan-harga';

@@ -75,6 +75,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   DateTime _selectedVisitPlanDate = DateTime.now();
   bool _isLoading = true;
+  bool _isLoadingVisitPlan = false;
+  bool _isLoadingPh = false;
+  bool _isLoadingPenawaran = false;
+  bool _isLoadingSpk = false;
+
+  int _visitRequestId = 0;
+  int _phRequestId = 0;
+  int _penRequestId = 0;
+  int _spkRequestId = 0;
 
   // Selected Months for the 3 modules
   int _phMonth = DateTime.now().month;
@@ -434,7 +443,129 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     );
     if (picked != null && picked != _selectedVisitPlanDate) {
       setState(() => _selectedVisitPlanDate = picked);
-      _fetchDashboardData();
+      _fetchVisitPlanCard();
+    }
+  }
+
+  Future<void> _fetchVisitPlanCard() async {
+    if (!mounted) return;
+    final reqId = ++_visitRequestId;
+    setState(() => _isLoadingVisitPlan = true);
+
+    final user = ref.read(authProvider).user;
+    final isManager = user?.jabatan.toUpperCase() == 'MANAGER';
+    final selectedDateStr = _formatYmd(_selectedVisitPlanDate);
+    final visitRepo = ref.read(visitRepositoryProvider);
+
+    try {
+      final visitList = await visitRepo.getVisitPlanList(
+        cabang: user?.cabang ?? '',
+        sales: user?.nama ?? '',
+        startDate: selectedDateStr,
+        endDate: selectedDateStr,
+        isManager: isManager,
+      );
+      if (!mounted || reqId != _visitRequestId) return;
+      setState(() {
+        _visitPlans = visitList;
+        _isLoadingVisitPlan = false;
+      });
+    } catch (_) {
+      if (!mounted || reqId != _visitRequestId) return;
+      setState(() => _isLoadingVisitPlan = false);
+    }
+  }
+
+  Future<void> _fetchPhCard() async {
+    if (!mounted) return;
+    final reqId = ++_phRequestId;
+    setState(() => _isLoadingPh = true);
+
+    final phStart = _getRangeStart(_phMonth, _phYear);
+    final phEnd = _getRangeEnd(_phMonth, _phYear);
+    final phRepo = ref.read(permintaanHargaRepositoryProvider);
+
+    try {
+      final results = await Future.wait([
+        phRepo.getStatusCounts(startDate: phStart, endDate: phEnd),
+        phRepo.getList(startDate: phStart, endDate: phEnd),
+      ]);
+      if (!mounted || reqId != _phRequestId) return;
+      final phCounts = results[0] as Map<String, int>;
+      final phList = results[1] as List<PermintaanHargaItem>;
+      setState(() {
+        _phStatusCounts = phCounts;
+        _recentPh = phList.take(3).toList();
+        _isLoadingPh = false;
+      });
+    } catch (_) {
+      if (!mounted || reqId != _phRequestId) return;
+      setState(() => _isLoadingPh = false);
+    }
+  }
+
+  Future<void> _fetchPenawaranCard() async {
+    if (!mounted) return;
+    final reqId = ++_penRequestId;
+    setState(() => _isLoadingPenawaran = true);
+
+    final penStart = _getRangeStart(_penawaranMonth, _penawaranYear);
+    final penEnd = _getRangeEnd(_penawaranMonth, _penawaranYear);
+    final trackingRepo = ref.read(trackingRepositoryProvider);
+
+    try {
+      final results = await Future.wait([
+        trackingRepo.getTrackingPenawaranStatusCounts(
+          startDate: penStart,
+          endDate: penEnd,
+        ),
+        trackingRepo.getTrackingPenawaranList(
+          startDate: penStart,
+          endDate: penEnd,
+        ),
+      ]);
+      if (!mounted || reqId != _penRequestId) return;
+      final penCounts = results[0] as Map<String, int>;
+      final penList = results[1] as List<TrackingPenawaranListItem>;
+      setState(() {
+        _penawaranStatusCounts = penCounts;
+        _recentPenawaran = penList.take(3).toList();
+        _isLoadingPenawaran = false;
+      });
+    } catch (_) {
+      if (!mounted || reqId != _penRequestId) return;
+      setState(() => _isLoadingPenawaran = false);
+    }
+  }
+
+  Future<void> _fetchSpkCard() async {
+    if (!mounted) return;
+    final reqId = ++_spkRequestId;
+    setState(() => _isLoadingSpk = true);
+
+    final spkStart = _getRangeStart(_spkMonth, _spkYear);
+    final spkEnd = _getRangeEnd(_spkMonth, _spkYear);
+    final trackingRepo = ref.read(trackingRepositoryProvider);
+
+    try {
+      final results = await Future.wait([
+        trackingRepo.getTrackingSpkStatusCounts(
+          startDate: spkStart,
+          endDate: spkEnd,
+        ),
+        trackingRepo.getTrackingSpkList(startDate: spkStart, endDate: spkEnd),
+      ]);
+      if (!mounted || reqId != _spkRequestId) return;
+      final spkCounts = results[0] as Map<String, int>;
+      final spkList = results[1] as List<TrackingSpkListItem>;
+      setState(() {
+        _spkStatusCounts = spkCounts;
+        _recentSpk = spkList.take(3).toList();
+        _isLoadingSpk = false;
+      });
+    } catch (_) {
+      if (!mounted || reqId != _spkRequestId) return;
+      setState(() => _isLoadingSpk = false);
     }
   }
 
@@ -1178,7 +1309,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       child: Scaffold(
         key: _scaffoldKey,
         backgroundColor: const Color(0xFFF7F9FF),
-        drawer: isMobile ? _buildSidebarDrawer(user) : null,
+        drawer: isMobile
+            ? _buildSidebarDrawer(user)
+            : (isTablet
+                ? Drawer(
+                    width: 260,
+                    backgroundColor: Colors.white,
+                    child: SafeArea(
+                      child: _buildDesktopSidebar(user, isOverlay: true),
+                    ),
+                  )
+                : null),
         body: SafeArea(
           child: Row(
             children: [
@@ -1636,6 +1777,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         child: Stack(
           children: [
             _buildCardTopAccent(accentColor: const Color(0xFF4F46E5)),
+            if (_isLoadingVisitPlan)
+              const Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                child: LinearProgressIndicator(
+                  minHeight: 2.5,
+                  backgroundColor: Colors.transparent,
+                  valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF4F46E5)),
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.all(20),
               child: Column(
@@ -1777,7 +1929,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                               _selectedVisitPlanDate = _selectedVisitPlanDate
                                   .subtract(const Duration(days: 1));
                             });
-                            _fetchDashboardData();
+                            _fetchVisitPlanCard();
                           },
                           child: Container(
                             width: 36,
@@ -1825,7 +1977,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                               _selectedVisitPlanDate = _selectedVisitPlanDate
                                   .add(const Duration(days: 1));
                             });
-                            _fetchDashboardData();
+                            _fetchVisitPlanCard();
                           },
                           child: Container(
                             width: 36,
@@ -3104,6 +3256,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       stripeColor: const Color(0xFFEF4444),
       title: 'Permintaan Harga Terbaru',
       periodText: '${_kShortMonths[_phMonth - 1]} $_phYear',
+      isLoading: _isLoadingPh,
       onSelectPeriod: () {
         _showMonthYearPicker(
           target: 'PH',
@@ -3114,7 +3267,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               _phMonth = m;
               _phYear = y;
             });
-            _fetchDashboardData();
+            _fetchPhCard();
           },
         );
       },
@@ -3174,6 +3327,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       stripeColor: const Color(0xFF3B82F6),
       title: 'Penawaran Terbaru',
       periodText: '${_kShortMonths[_penawaranMonth - 1]} $_penawaranYear',
+      isLoading: _isLoadingPenawaran,
       onSelectPeriod: () {
         _showMonthYearPicker(
           target: 'Penawaran',
@@ -3184,7 +3338,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               _penawaranMonth = m;
               _penawaranYear = y;
             });
-            _fetchDashboardData();
+            _fetchPenawaranCard();
           },
         );
       },
@@ -3249,6 +3403,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       stripeColor: const Color(0xFF10B981),
       title: 'SPK Terbaru',
       periodText: '${_kShortMonths[_spkMonth - 1]} $_spkYear',
+      isLoading: _isLoadingSpk,
       onSelectPeriod: () {
         _showMonthYearPicker(
           target: 'SPK',
@@ -3259,7 +3414,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               _spkMonth = m;
               _spkYear = y;
             });
-            _fetchDashboardData();
+            _fetchSpkCard();
           },
         );
       },
@@ -3317,8 +3472,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     );
   }
 
-  // ── PERMANENT SIDEBAR UNTUK DESKTOP (Width: 260px)
-  Widget _buildDesktopSidebar(dynamic user) {
+  // ── PERMANENT SIDEBAR UNTUK DESKTOP / OVERLAY TABLET (Width: 260px)
+  Widget _buildDesktopSidebar(dynamic user, {bool isOverlay = false}) {
     final initials = (user?.nama ?? 'U')
         .split(' ')
         .take(2)
@@ -3385,6 +3540,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   'title': 'Penawaran',
                   'icon': Icons.receipt_outlined,
                   'route': '/penawaran',
+                },
+                {
+                  'title': 'Memo Approval (MAP)',
+                  'icon': Icons.assignment_turned_in_outlined,
+                  'route': '/map',
+                },
+                {
+                  'title': 'Sales Order (SO)',
+                  'icon': Icons.shopping_bag_outlined,
+                  'route': '/so',
                 },
               ],
             },
@@ -3453,36 +3618,60 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   fit: BoxFit.contain,
                 ),
                 const SizedBox(width: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ShaderMask(
-                      shaderCallback: (bounds) => const LinearGradient(
-                        colors: [Color(0xFF4F46E5), Color(0xFF00B4D8)],
-                        begin: Alignment.centerLeft,
-                        end: Alignment.centerRight,
-                      ).createShader(bounds),
-                      child: const Text(
-                        'PlanToday',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: -0.4,
-                          color: Colors.white,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ShaderMask(
+                        shaderCallback: (bounds) => const LinearGradient(
+                          colors: [Color(0xFF4F46E5), Color(0xFF00B4D8)],
+                          begin: Alignment.centerLeft,
+                          end: Alignment.centerRight,
+                        ).createShader(bounds),
+                        child: const Text(
+                          'PlanToday',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: -0.4,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        'v${ref.watch(versionProvider).currentVersion}',
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF94A3B8),
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (isOverlay)
+                  Tooltip(
+                    message: 'Ciutkan Menu',
+                    child: InkWell(
+                      onTap: () => Navigator.of(context).pop(),
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: const Icon(
+                          Icons.keyboard_double_arrow_left_rounded,
+                          size: 20,
+                          color: Color(0xFF4F46E5),
                         ),
                       ),
                     ),
-                    Text(
-                      'v${ref.watch(versionProvider).currentVersion}',
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF94A3B8),
-                        letterSpacing: 0.3,
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
               ],
             ),
           ),
@@ -3575,14 +3764,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       color: const Color(0xFF4F46E5).withValues(alpha: 0.15),
                     ),
                   ),
-                  child: const ListTile(
+                  child: ListTile(
                     dense: true,
-                    leading: Icon(
+                    onTap: isOverlay ? () => Navigator.of(context).pop() : null,
+                    leading: const Icon(
                       Icons.dashboard_rounded,
                       size: 20,
                       color: Color(0xFF4F46E5),
                     ),
-                    title: Text(
+                    title: const Text(
                       'Dashboard',
                       style: TextStyle(
                         fontSize: 13,
@@ -3627,7 +3817,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                         return Container(
                           margin: const EdgeInsets.only(bottom: 3),
                           child: InkWell(
-                            onTap: () => context.push(item['route'] as String),
+                            onTap: () {
+                              final route = item['route'] as String;
+                              if (isOverlay) Navigator.of(context).pop();
+                              context.push(route);
+                            },
                             borderRadius: BorderRadius.circular(10),
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
@@ -3743,6 +3937,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   // ── NAVIGATION RAIL UNTUK TABLET (Width: 68px)
   Widget _buildTabletNavigationRail(dynamic user) {
     final isKurir = user?.jabatan.toUpperCase() == 'KURIR';
+    final isManager = user?.jabatan.toUpperCase() == 'MANAGER';
 
     return Container(
       width: 68,
@@ -3760,9 +3955,49 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             height: 38,
             fit: BoxFit.contain,
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
+          // Tombol Expand ke Overlay Sidebar Berlabel
+          Tooltip(
+            message: 'Buka Daftar Menu Lengkap',
+            preferBelow: false,
+            child: InkWell(
+              onTap: () => _scaffoldKey.currentState?.openDrawer(),
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                margin: const EdgeInsets.symmetric(horizontal: 8),
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                width: double.infinity,
+                constraints: const BoxConstraints(minHeight: 44),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: const Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.keyboard_double_arrow_right_rounded,
+                      size: 18,
+                      color: Color(0xFF4F46E5),
+                    ),
+                    SizedBox(height: 2),
+                    Text(
+                      'Menu',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF4F46E5),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
           const Divider(height: 1, color: Color(0xFFF1F5F9)),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
 
           // Navigation Icons
           Expanded(
@@ -3775,6 +4010,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   isActive: true,
                   onTap: () {},
                 ),
+                _buildRailCategoryDivider(),
                 if (isKurir) ...[
                   _buildRailIconButton(
                     icon: Icons.local_shipping_outlined,
@@ -3782,6 +4018,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     onTap: () => context.push('/kurir'),
                   ),
                 ] else ...[
+                  // AKTIVITAS HARIAN
                   _buildRailIconButton(
                     icon: Icons.people_outline,
                     tooltip: 'Customer',
@@ -3802,6 +4039,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     tooltip: 'Visit',
                     onTap: () => context.push('/visit'),
                   ),
+                  _buildRailCategoryDivider(),
+                  // PENJUALAN
                   _buildRailIconButton(
                     icon: Icons.monetization_on_outlined,
                     tooltip: 'Permintaan Harga',
@@ -3811,8 +4050,33 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   _buildRailIconButton(
                     icon: Icons.receipt_outlined,
                     tooltip: 'Penawaran',
-                    badgeCount: _totalActivePenawaran,
+                    badgeCount: isManager
+                        ? _unapprovedPenawaranCount
+                        : _totalActivePenawaran,
                     onTap: () => context.push('/penawaran'),
+                  ),
+                  _buildRailIconButton(
+                    icon: Icons.assignment_turned_in_outlined,
+                    tooltip: 'Memo Approval (MAP)',
+                    onTap: () => context.push('/map'),
+                  ),
+                  _buildRailIconButton(
+                    icon: Icons.shopping_bag_outlined,
+                    tooltip: 'Sales Order (SO)',
+                    onTap: () => context.push('/so'),
+                  ),
+                  _buildRailCategoryDivider(),
+                  // PELACAKAN & LAINNYA
+                  _buildRailIconButton(
+                    icon: Icons.push_pin_outlined,
+                    tooltip: 'Tracking Penawaran',
+                    badgeCount: _totalActivePenawaran,
+                    onTap: () => context.push('/tracking-penawaran'),
+                  ),
+                  _buildRailIconButton(
+                    icon: Icons.map_outlined,
+                    tooltip: 'Tracking MAP',
+                    onTap: () => context.push('/tracking-map'),
                   ),
                   _buildRailIconButton(
                     icon: Icons.assignment_outlined,
@@ -3830,7 +4094,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     tooltip: 'Invoice Jatuh Tempo',
                     onTap: () => context.push('/invoice-jatuh-tempo'),
                   ),
+                  _buildRailCategoryDivider(),
                 ],
+                // PENGATURAN
                 _buildRailIconButton(
                   icon: Icons.vpn_key_outlined,
                   tooltip: 'Ganti Password',
@@ -3841,6 +4107,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           ),
 
           // Bottom Actions
+          _buildRailCategoryDivider(),
           if (kIsWeb)
             _buildRailIconButton(
               icon: Icons.keyboard_outlined,
@@ -3859,6 +4126,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     );
   }
 
+  Widget _buildRailCategoryDivider() {
+    return const Padding(
+      padding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      child: Divider(height: 1, thickness: 1, color: Color(0xFFE2E8F0)),
+    );
+  }
+
   Widget _buildRailIconButton({
     required IconData icon,
     required String tooltip,
@@ -3874,8 +4148,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         onTap: onTap,
         borderRadius: BorderRadius.circular(12),
         child: Container(
-          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-          height: 42,
+          margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          height: 44,
           decoration: BoxDecoration(
             color: isActive ? const Color(0xFFEEF2FF) : Colors.transparent,
             borderRadius: BorderRadius.circular(12),
@@ -3892,14 +4166,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               ),
               if (badgeCount > 0)
                 Positioned(
-                  top: 4,
-                  right: 4,
+                  top: 3,
+                  right: 3,
                   child: Container(
-                    width: 8,
-                    height: 8,
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFEF4444),
-                      shape: BoxShape.circle,
+                    constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEF4444),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      badgeCount > 99 ? '99+' : '$badgeCount',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 8.5,
+                        fontWeight: FontWeight.w900,
+                        height: 1,
+                      ),
                     ),
                   ),
                 ),
@@ -4263,6 +4547,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     required List<Widget> chips,
     required Widget segmentedBar,
     required List<Widget> items,
+    bool isLoading = false,
   }) {
     return Container(
       decoration: BoxDecoration(
@@ -4321,6 +4606,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 ),
               ),
             ),
+            if (isLoading)
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                child: LinearProgressIndicator(
+                  minHeight: 2.5,
+                  backgroundColor: Colors.transparent,
+                  valueColor: AlwaysStoppedAnimation<Color>(stripeColor),
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.all(20),
               child: Column(
@@ -4425,19 +4721,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   const SizedBox(height: 12),
 
                   // Item List
-                  if (items.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
-                      child: Text(
-                        'Belum ada data terbaru.',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF64748B),
-                        ),
-                      ),
-                    )
-                  else
-                    Column(children: items),
+                  AnimatedOpacity(
+                    opacity: isLoading ? 0.45 : 1.0,
+                    duration: const Duration(milliseconds: 180),
+                    child: items.isEmpty
+                        ? const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 8),
+                            child: Text(
+                              'Belum ada data terbaru.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Color(0xFF64748B),
+                              ),
+                            ),
+                          )
+                        : Column(children: items),
+                  ),
                 ],
               ),
             ),
@@ -4673,6 +4972,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   'title': 'Penawaran',
                   'icon': Icons.receipt_outlined,
                   'route': '/penawaran',
+                },
+                {
+                  'title': 'Memo Approval (MAP)',
+                  'icon': Icons.assignment_turned_in_outlined,
+                  'route': '/map',
+                },
+                {
+                  'title': 'Sales Order (SO)',
+                  'icon': Icons.shopping_bag_outlined,
+                  'route': '/so',
                 },
               ],
             },

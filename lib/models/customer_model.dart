@@ -34,12 +34,30 @@ class CustomerModel {
   factory CustomerModel.fromJson(Map<String, dynamic> json) {
     return CustomerModel(
       id: json['id'] is int ? json['id'] as int : int.tryParse(json['id']?.toString() ?? ''),
-      kode: json['cc_kode']?.toString() ?? json['kode']?.toString() ?? json['cus_kode']?.toString() ?? '',
-      nama: json['cc_nama']?.toString() ?? json['nama']?.toString() ?? json['cus_nama']?.toString() ?? '',
-      alamat: json['cc_alamat']?.toString() ?? json['alamat']?.toString() ?? json['cus_alamat']?.toString() ?? '',
-      kota: json['cc_kota']?.toString() ?? json['kota']?.toString() ?? '',
+      kode: json['cc_kode']?.toString() ??
+          json['kode']?.toString() ??
+          json['Kode']?.toString() ??
+          json['cus_kode']?.toString() ??
+          '',
+      nama: json['cc_nama']?.toString() ??
+          json['nama']?.toString() ??
+          json['Nama']?.toString() ??
+          json['cus_nama']?.toString() ??
+          '',
+      alamat: json['cc_alamat']?.toString() ??
+          json['alamat']?.toString() ??
+          json['Alamat']?.toString() ??
+          json['cus_alamat']?.toString() ??
+          '',
+      kota: json['cc_kota']?.toString() ??
+          json['kota']?.toString() ??
+          json['Kota']?.toString() ??
+          '',
       telp: json['cc_telp']?.toString() ?? json['cus_telp']?.toString() ?? '',
-      cp: json['cc_cp']?.toString() ?? json['cus_cp']?.toString() ?? '',
+      cp: json['cc_cp']?.toString() ??
+          json['cus_cp']?.toString() ??
+          json['CP']?.toString() ??
+          '',
       email: json['cus_email']?.toString() ?? json['email']?.toString() ?? '',
       korporasi: json['cus_korporasi']?.toString() ?? 'N',
       jenisUsaha: json['cus_jenisusaha']?.toString() ?? '',
