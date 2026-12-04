@@ -219,9 +219,9 @@ void main() {
         ),
       );
 
-      expect(find.text('Menunggu Persetujuan PIN 5 (WAIT)'), findsOneWidget);
+      expect(find.text('Menunggu Persetujuan Perubahan (WAIT)'), findsOneWidget);
       expect(find.text('Izin Perubahan Data Disetujui (ACC)'), findsOneWidget);
-      expect(find.text('Pengajuan PIN 5 Ditolak (TOLAK)'), findsOneWidget);
+      expect(find.text('Pengajuan Perubahan Ditolak (TOLAK)'), findsOneWidget);
     });
   });
 }

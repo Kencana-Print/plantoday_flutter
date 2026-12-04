@@ -153,64 +153,6 @@ class _SalesOrderListScreenState extends ConsumerState<SalesOrderListScreen> {
     }
   }
 
-  Future<void> _requestPin(SalesOrderListItem item) async {
-    final alasanController = TextEditingController();
-    await showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text(
-          'Pengajuan Perubahan Data (PIN 5)',
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Ajukan izin perubahan untuk SO: ${item.nomor}',
-              style: const TextStyle(fontSize: 12, color: Colors.black54),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: alasanController,
-              decoration: const InputDecoration(
-                hintText: 'Alasan pengajuan izin ubah data SO...',
-                border: OutlineInputBorder(),
-              ),
-              maxLines: 3,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final alasan = alasanController.text.trim();
-              if (alasan.isEmpty) {
-                AppToast.warning(context, 'Alasan wajib diisi.');
-                return;
-              }
-              Navigator.pop(ctx);
-              final repo = ref.read(salesOrderRepositoryProvider);
-              final res = await repo.requestPin(item.nomor, alasan);
-              if (!mounted) return;
-              if (res.success) {
-                AppToast.success(context, 'Pengajuan PIN berhasil dikirim.');
-                _fetchList();
-              } else {
-                AppToast.error(context, res.message);
-              }
-            },
-            child: const Text('Kirim Pengajuan'),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -723,8 +665,6 @@ class _SalesOrderListScreenState extends ConsumerState<SalesOrderListScreen> {
                         });
                   } else if (val == 'close') {
                     _toggleClose(item);
-                  } else if (val == 'pin') {
-                    _requestPin(item);
                   }
                 },
                 itemBuilder: (ctx) => [
@@ -743,6 +683,10 @@ class _SalesOrderListScreenState extends ConsumerState<SalesOrderListScreen> {
                         isClosed: item.isClosed,
                         hasSpkPpic: item.hasSpkPpic,
                         isSpkPpicClosed: item.spkPpicClose == 1,
+                        // Daftar tidak memuat status persetujuan; detail yang memeriksa.
+                        hasApprovedUbah: true,
+                        isKaosanApprovedCmo:
+                            item.divisiKode == 3 && item.isCmoApproved,
                       ) ==
                       null)
                     const PopupMenuItem(
@@ -767,16 +711,6 @@ class _SalesOrderListScreenState extends ConsumerState<SalesOrderListScreen> {
                         Text(
                           item.isClosed ? 'Open Transaksi' : 'Close Transaksi',
                         ),
-                      ],
-                    ),
-                  ),
-                  const PopupMenuItem(
-                    value: 'pin',
-                    child: Row(
-                      children: [
-                        Icon(Icons.key, size: 16),
-                        SizedBox(width: 8),
-                        Text('Ajukan PIN 5 (Edit)'),
                       ],
                     ),
                   ),

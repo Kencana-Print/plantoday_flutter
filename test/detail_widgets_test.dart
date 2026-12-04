@@ -135,7 +135,7 @@ void main() {
       expect(find.text('Edit MAP'), findsOneWidget);
       expect(find.text('Close'), findsNothing);
       expect(find.textContaining('CMO'), findsNothing);
-      expect(find.text('PIN 5'), findsOneWidget);
+      expect(find.text('PIN 5'), findsNothing);
       expect(find.textContaining('Lewat'), findsOneWidget);
 
       await _scrollTo(tester, find.text('3 m x 1.5 m'));

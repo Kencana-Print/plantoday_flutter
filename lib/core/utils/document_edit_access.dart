@@ -4,8 +4,8 @@ import '../../models/user_model.dart';
 
 /// Alasan dokumen terkunci untuk diedit. Null berarti tidak terkunci.
 ///
-/// Mengikuti validasi simpan di form MAP/SO dan backend. PIN 5 yang sudah ACC
-/// membuka kunci, kecuali SPK PPIC turunannya masih open.
+/// Mengikuti validasi simpan di backend. Persetujuan perubahan diajukan lewat
+/// MANKSI; aplikasi hanya membaca hasilnya.
 String? editLockReason({
   required String statusEdit,
   required bool isClosed,
@@ -13,19 +13,26 @@ String? editLockReason({
   bool hasSpkPpic = false,
   bool isSpkPpicClosed = false,
   bool hasApprovedUbah = false,
+  bool isKaosanApprovedCmo = false,
+  bool isLegacy = false,
 }) {
   final status = statusEdit.trim().toUpperCase();
-  if (status == 'WAIT') return 'Pengajuan PIN 5 masih menunggu persetujuan.';
-  if (status == 'TOLAK') return 'Pengajuan PIN 5 ditolak.';
+  if (isLegacy) return 'Data legacy hanya bisa dilihat.';
+  if (isKaosanApprovedCmo) {
+    return 'SO Kaosan yang sudah di-approve CMO hanya bisa diubah CMO lewat MANKSI.';
+  }
+  if (status == 'WAIT') return 'Pengajuan perubahan masih menunggu persetujuan.';
+  if (status == 'TOLAK') return 'Pengajuan perubahan ditolak.';
   if (hasSpkPpic && !isSpkPpicClosed) {
     return 'SPK PPIC masih open. Minta PPIC close terlebih dahulu.';
   }
-  if (status == 'ACC') return null;
-  if (isClosed) return 'Transaksi sudah di-close.';
-  if (isTutupBuku) return 'Periode sudah tutup buku. Ajukan PIN 5 dahulu.';
   if (hasSpkPpic && !hasApprovedUbah) {
-    return 'SPK PPIC sudah di-close. Ajukan PIN 5 dahulu.';
+    return 'SPK PPIC sudah di-close. Perlu persetujuan perubahan data di MANKSI.';
   }
+  if (isTutupBuku) {
+    return 'Periode sudah tutup buku. Perlu persetujuan perubahan di MANKSI.';
+  }
+  if (isClosed && status != 'ACC') return 'Transaksi sudah di-close.';
   return null;
 }
 
@@ -38,7 +45,9 @@ bool _isOwner(UserModel? user, String docSalesKode, String docUserCreate) {
   final creator = norm(docUserCreate);
   return (salesKode.isNotEmpty && salesKode == norm(docSalesKode)) ||
       (creator.isNotEmpty &&
-          (creator == salesKode || creator == norm(user.nama)));
+          (creator == salesKode ||
+              creator == norm(user.nama) ||
+              creator == '${user.id}'));
 }
 
 String? mapEditBlockReason(UserModel? user, MapDetailData d) {
@@ -63,5 +72,7 @@ String? soEditBlockReason(UserModel? user, SalesOrderDetailData d) {
     hasSpkPpic: d.hasSpkPpic,
     isSpkPpicClosed: d.isSpkPpicClosed,
     hasApprovedUbah: d.hasApprovedUbah,
+    isKaosanApprovedCmo: d.divisi.startsWith('3') && d.isCmoApproved,
+    isLegacy: d.isLegacy,
   );
 }

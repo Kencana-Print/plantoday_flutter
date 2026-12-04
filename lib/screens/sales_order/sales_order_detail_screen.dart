@@ -108,37 +108,6 @@ class _SalesOrderDetailScreenState
     }
   }
 
-  Future<void> _handleRequestPin() async {
-    if (_detail == null) return;
-    final ctrl = TextEditingController();
-
-    await showDialog(
-      context: context,
-      builder: (ctx) => DetailDialog(
-        title: 'Pengajuan PIN 5 (Izin Ubah Data SO)',
-        message:
-            'SO yang sudah memiliki SPK PPIC Close, melewati tutup buku, atau sudah diinvoice membutuhkan persetujuan manager untuk diedit.',
-        controller: ctrl,
-        fieldHint: 'Tuliskan alasan mengapa SO ini perlu diubah...',
-        confirmText: 'Kirim Pengajuan',
-        onConfirm: () async {
-          final alasan = ctrl.text.trim();
-          if (alasan.isEmpty) return;
-          Navigator.pop(ctx);
-          final repo = ref.read(salesOrderRepositoryProvider);
-          final res = await repo.requestPin(_detail!.nomor, alasan);
-          if (!mounted) return;
-          if (res.success) {
-            AppToast.success(context, 'Pengajuan PIN berhasil dikirim.');
-            _loadDetail();
-          } else {
-            AppToast.error(context, res.message);
-          }
-        },
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(authProvider).user;
@@ -444,11 +413,6 @@ class _SalesOrderDetailScreenState
           icon: d.isClosed ? Icons.lock_open : Icons.lock,
           color: d.isClosed ? StatusColors.acc : AppColors.warningText,
           onPressed: _handleToggleClose,
-        ),
-        DetailActionButton(
-          label: 'PIN 5',
-          icon: Icons.key,
-          onPressed: _handleRequestPin,
         ),
       ],
     );

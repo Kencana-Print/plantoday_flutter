@@ -33,7 +33,7 @@ void main() {
     expect(soEditBlockReason(lain, _so()), isNotNull);
   });
 
-  test('MAP close atau tutup buku terkunci sampai PIN 5 ACC', () {
+  test('MAP close terkunci sampai ACC, tutup buku tetap terkunci', () {
     final closed = {'mspk_close': 'Y'};
     expect(mapEditBlockReason(_user(), _map(closed)), isNotNull);
     expect(mapEditBlockReason(_user(), _map({'isTutupBuku': true})), isNotNull);
@@ -47,10 +47,22 @@ void main() {
     );
   });
 
-  test('SO terkunci selama SPK PPIC open, walau PIN 5 ACC', () {
+  test('SO dengan SPK PPIC butuh PPIC close dan persetujuan ubah data', () {
     final ppic = {'HasSpkPpic': 1, 'StatusEdit': 'ACC'};
     expect(soEditBlockReason(_user(), _so()), isNull);
     expect(soEditBlockReason(_user(), _so(ppic)), isNotNull);
-    expect(soEditBlockReason(_user(), _so({...ppic, 'SpkPpicClose': 1})), isNull);
+    final closed = {...ppic, 'SpkPpicClose': 1};
+    expect(soEditBlockReason(_user(), _so(closed)), isNotNull);
+    expect(
+      soEditBlockReason(_user(), _so({...closed, 'HasApprovedUbah': true})),
+      isNull,
+    );
+  });
+
+  test('SO Kaosan ber-CMO dan data legacy tidak bisa diedit', () {
+    final kaosan = {'so_divisi': '3', 'so_cmo': 'CMO1'};
+    expect(soEditBlockReason(_user(), _so(kaosan)), isNotNull);
+    expect(soEditBlockReason(_user(), _so({'so_divisi': '3'})), isNull);
+    expect(soEditBlockReason(_user(), _so({'isLegacy': true})), isNotNull);
   });
 }

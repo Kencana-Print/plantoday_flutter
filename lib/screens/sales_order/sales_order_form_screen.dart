@@ -1213,48 +1213,6 @@ class _SalesOrderFormScreenState extends ConsumerState<SalesOrderFormScreen>
   Future<void> _validateAndSave() async {
     setState(() => _showValidationErrors = true);
 
-    // 0. Status Edit (PIN 5) & Tutup Buku & PPIC Gate
-    if (_isEditMode) {
-      final status =
-          _formData['StatusEdit']?.toString().trim().toUpperCase() ?? '';
-      if (status == 'WAIT' || status == 'TOLAK') {
-        AppToast.error(
-          context,
-          status == 'WAIT'
-              ? 'Pengajuan PIN 5 masih menunggu approval (WAIT). Simpan dikunci.'
-              : 'Pengajuan PIN 5 ditolak (TOLAK). Simpan dikunci.',
-        );
-        return;
-      }
-      if (_formData['isTutupBuku'] == true && status != 'ACC') {
-        AppToast.error(
-          context,
-          'Periode transaksi sudah ditutup buku. Ajukan PIN 5 terlebih dahulu.',
-        );
-        return;
-      }
-      final hasSpkPpic =
-          _formData['HasSpkPpic'] == 1 || _formData['HasSpkPpic'] == true;
-      final spkPpicClose =
-          (_formData['SpkPpicClose'] as num?)?.toInt() == 1 ||
-          _formData['SpkPpicClose'] == true;
-      final hasApprovedUbah = _formData['HasApprovedUbah'] == true;
-      if (hasSpkPpic && !spkPpicClose) {
-        AppToast.warning(
-          context,
-          'SO ini memiliki SPK PPIC turunan (${_formData['SpkPpic']}) yang masih Open. Minta PPIC close terlebih dahulu.',
-        );
-        return;
-      }
-      if (hasSpkPpic && spkPpicClose && !hasApprovedUbah && status != 'ACC') {
-        AppToast.warning(
-          context,
-          'SPK PPIC turunan sudah di-close. Ajukan PIN 5 Perubahan Data dan tunggu ACC sebelum menyimpan.',
-        );
-        return;
-      }
-    }
-
     // 1. Validasi Wajib Header
     if (_formData['PerushKode']?.toString().trim().isEmpty ?? true) {
       AppToast.error(context, 'Perusahaan harus diisi.');

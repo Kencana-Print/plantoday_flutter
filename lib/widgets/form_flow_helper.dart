@@ -565,28 +565,28 @@ class Pin5StatusBanner extends StatelessWidget {
       textColor = const Color(0xFF15803D);
       icon = Icons.check_circle_rounded;
       title = 'Izin Perubahan Data Disetujui (ACC)';
-      subtitle = 'PIN 5 aktif untuk 1x simpan. Simpan perubahan Anda sekarang.';
+      subtitle = 'Persetujuan berlaku untuk 1x simpan. Simpan perubahan Anda sekarang.';
     } else if (s == 'WAIT') {
       bgColor = const Color(0xFFFFFBEB);
       borderColor = const Color(0xFFFDE68A);
       textColor = const Color(0xFFB45309);
       icon = Icons.hourglass_top_rounded;
-      title = 'Menunggu Persetujuan PIN 5 (WAIT)';
+      title = 'Menunggu Persetujuan Perubahan (WAIT)';
       subtitle = 'Pengajuan perubahan data sedang diproses. Simpan terkunci sampai di-ACC.';
     } else if (s == 'TOLAK') {
       bgColor = const Color(0xFFFEF2F2);
       borderColor = const Color(0xFFFECACA);
       textColor = const Color(0xFFB91C1C);
       icon = Icons.cancel_rounded;
-      title = 'Pengajuan PIN 5 Ditolak (TOLAK)';
-      subtitle = 'Izin perubahan data ditolak. Ajukan ulang PIN 5 sebelum menyimpan.';
+      title = 'Pengajuan Perubahan Ditolak (TOLAK)';
+      subtitle = 'Izin perubahan data ditolak. Ajukan ulang lewat MANKSI.';
     } else {
       bgColor = const Color(0xFFFEF2F2);
       borderColor = const Color(0xFFFECACA);
       textColor = const Color(0xFFB91C1C);
       icon = Icons.lock_clock_rounded;
       title = 'Periode Tutup Buku Terkunci';
-      subtitle = 'Dokumen di periode yang sudah tutup buku. Ajukan PIN 5 untuk mengubah.';
+      subtitle = 'Dokumen di periode yang sudah tutup buku. Ajukan perubahan lewat MANKSI.';
     }
 
     return Container(

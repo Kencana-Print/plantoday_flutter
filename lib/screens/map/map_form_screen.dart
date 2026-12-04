@@ -614,28 +614,6 @@ class _MapFormScreenState extends ConsumerState<MapFormScreen>
       return;
     }
 
-    // 1. Status Edit
-    if (_isEditMode) {
-      final status =
-          _formData['StatusEdit']?.toString().trim().toUpperCase() ?? '';
-      if (status == 'WAIT' || status == 'TOLAK') {
-        AppToast.error(
-          context,
-          status == 'WAIT'
-              ? 'Pengajuan PIN 5 masih menunggu approval (WAIT). Simpan dikunci.'
-              : 'Pengajuan PIN 5 ditolak (TOLAK). Simpan dikunci.',
-        );
-        return;
-      }
-      if (_formData['isTutupBuku'] == true && status != 'ACC') {
-        AppToast.error(
-          context,
-          'Periode transaksi sudah ditutup buku. Ajukan PIN 5 terlebih dahulu.',
-        );
-        return;
-      }
-    }
-
     // 2. Perusahaan
     if (_formData['PerushKode']?.toString().trim().isEmpty ?? true) {
       AppToast.error(context, 'Perusahaan harus diisi.');

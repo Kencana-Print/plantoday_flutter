@@ -1257,7 +1257,7 @@ class SalesOrderTabSpesifikasi extends StatelessWidget {
                                 SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
-                                    'Harga terkunci karena SO sudah diinvoice. Ajukan PIN 5 (INVOICE) untuk membuka kunci harga.',
+                                    'Harga terkunci karena SO sudah diinvoice. Ajukan perubahan data (invoice) lewat MANKSI untuk membuka kunci.',
                                     style: TextStyle(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w600,

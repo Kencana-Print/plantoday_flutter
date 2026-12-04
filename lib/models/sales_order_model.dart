@@ -459,6 +459,7 @@ class SalesOrderDetailData {
   bool get isSpkPpicClosed =>
       header['SpkPpicClose'] == true || _numVal(['SpkPpicClose']) == 1;
   String get userCreate => _str(['user_create']);
+  bool get isLegacy => header['isLegacy'] == true;
   bool get isInvoiced => _numVal(['IsInvoiced']) == 1;
   bool get hasApprovedInvoice =>
       header['HasApprovedInvoice'] == true || _numVal(['HasApprovedInvoice']) == 1;

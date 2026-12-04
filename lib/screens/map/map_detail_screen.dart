@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/utils/app_toast.dart';
 import '../../core/utils/document_edit_access.dart';
 import '../../core/utils/format_helper.dart';
 import '../../models/map_model.dart';
@@ -65,38 +64,6 @@ class _MapDetailScreenState extends ConsumerState<MapDetailScreen> {
         _isLoading = false;
       });
     }
-  }
-
-  Future<void> _handleRequestPin5() async {
-    if (_detail == null) return;
-    final alasanController = TextEditingController();
-
-    await showDialog(
-      context: context,
-      builder: (ctx) => DetailDialog(
-        title: 'Pengajuan PIN 5 (Izin Edit MAP)',
-        message:
-            'Transaksi yang sudah diclose atau periode tutup buku membutuhkan persetujuan manager untuk diedit.',
-        controller: alasanController,
-        fieldHint: 'Tuliskan alasan mengapa MAP ini perlu diedit...',
-        confirmText: 'Kirim Pengajuan',
-        onConfirm: () async {
-          final alasan = alasanController.text.trim();
-          if (alasan.isEmpty) return;
-          Navigator.pop(ctx);
-          final repo = ref.read(mapRepositoryProvider);
-          final res = await repo.requestPin5(_detail!.nomor, alasan);
-          if (!mounted) return;
-
-          if (res.success) {
-            AppToast.success(context, 'Pengajuan PIN 5 berhasil dikirim.');
-            _loadDetail();
-          } else {
-            AppToast.error(context, res.message);
-          }
-        },
-      ),
-    );
   }
 
   @override
@@ -493,13 +460,6 @@ class _MapDetailScreenState extends ConsumerState<MapDetailScreen> {
           if (refresh == true) _loadDetail();
         },
       ),
-      secondary: [
-        DetailActionButton(
-          label: 'PIN 5',
-          icon: Icons.key,
-          onPressed: _handleRequestPin5,
-        ),
-      ],
     );
   }
 }

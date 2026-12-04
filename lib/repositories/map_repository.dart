@@ -299,25 +299,4 @@ class MapRepository {
       return MutationResult.failure(message: e.toString());
     }
   }
-
-  Future<MutationResult> requestPin5(String nomor, String alasan) async {
-    try {
-      final encoded = Uri.encodeComponent(nomor);
-      final response = await _api.dio.post(
-        '${ApiConfig.map}/$encoded/pin5',
-        data: {'alasan': alasan},
-      );
-      final data = response.data;
-      if (data != null && data['success'] == true) {
-        return MutationResult.success(message: data['message']?.toString() ?? 'Pengajuan PIN berhasil.');
-      }
-      return MutationResult.failure(message: data?['message']?.toString() ?? 'Gagal mengajukan PIN.');
-    } on DioException catch (e) {
-      return MutationResult.failure(
-        message: e.response?.data?['message']?.toString() ?? 'Gagal mengajukan PIN.',
-      );
-    } catch (e) {
-      return MutationResult.failure(message: e.toString());
-    }
-  }
 }

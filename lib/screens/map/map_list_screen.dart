@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/utils/app_toast.dart';
 import '../../core/utils/document_edit_access.dart';
 import '../../core/utils/format_helper.dart';
 import '../../core/utils/responsive_helper.dart';
@@ -119,51 +118,6 @@ class _MapListScreenState extends ConsumerState<MapListScreen> {
       });
       _fetchList();
     }
-  }
-
-  // --- ACTIONS ---
-  Future<void> _requestPin5(MapListItem item) async {
-    final alasanController = TextEditingController();
-    await showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text(
-          'Pengajuan PIN 5 (Edit Transaksi)',
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-        ),
-        content: TextField(
-          controller: alasanController,
-          decoration: const InputDecoration(
-            hintText: 'Alasan pengajuan izin edit...',
-            border: OutlineInputBorder(),
-          ),
-          maxLines: 3,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final alasan = alasanController.text.trim();
-              if (alasan.isEmpty) return;
-              Navigator.pop(ctx);
-              final repo = ref.read(mapRepositoryProvider);
-              final res = await repo.requestPin5(item.nomor, alasan);
-              if (!mounted) return;
-              if (res.success) {
-                AppToast.success(context, 'Pengajuan PIN 5 berhasil dikirim.');
-                _fetchList();
-              } else {
-                AppToast.error(context, res.message);
-              }
-            },
-            child: const Text('Kirim Pengajuan'),
-          ),
-        ],
-      ),
-    );
   }
 
   @override
@@ -679,8 +633,6 @@ class _MapListScreenState extends ConsumerState<MapListScreen> {
                         .then((res) {
                           if (res == true) _fetchList();
                         });
-                  } else if (val == 'pin') {
-                    _requestPin5(item);
                   }
                 },
                 itemBuilder: (ctx) => [
@@ -709,16 +661,6 @@ class _MapListScreenState extends ConsumerState<MapListScreen> {
                         ],
                       ),
                     ),
-                  const PopupMenuItem(
-                    value: 'pin',
-                    child: Row(
-                      children: [
-                        Icon(Icons.key, size: 16),
-                        SizedBox(width: 8),
-                        Text('Ajukan PIN 5'),
-                      ],
-                    ),
-                  ),
                 ],
               ),
             ],

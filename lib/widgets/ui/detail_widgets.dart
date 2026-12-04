@@ -917,7 +917,7 @@ class DetailBottomBar extends StatelessWidget {
   const DetailBottomBar({
     super.key,
     required this.primary,
-    required this.secondary,
+    this.secondary = const [],
     this.blockedReason,
   });
 
@@ -945,7 +945,7 @@ class DetailBottomBar extends StatelessWidget {
                 color: AppColors.muted,
               ),
             ),
-          const SizedBox(height: 8),
+          if (secondary.isNotEmpty) const SizedBox(height: 8),
           Row(
             children: [
               for (final (index, button) in secondary.indexed) ...[
