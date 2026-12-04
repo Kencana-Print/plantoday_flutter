@@ -203,6 +203,7 @@ class _CariNomorPenawaranScreenState
                               fontWeight: FontWeight.w500,
                             ),
                             border: InputBorder.none,
+                            filled: false,
                             enabledBorder: InputBorder.none,
                             focusedBorder: InputBorder.none,
                             isDense: true,

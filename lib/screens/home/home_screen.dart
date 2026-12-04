@@ -12,7 +12,6 @@ import '../../core/utils/responsive_helper.dart';
 import '../../models/achievement_model.dart';
 import '../../models/customer_model.dart';
 import '../../models/invoice_jatuh_tempo_model.dart';
-import '../../models/penawaran_model.dart';
 import '../../models/permintaan_harga_model.dart';
 import '../../models/potensi_model.dart';
 import '../../models/tracking_model.dart';
@@ -28,6 +27,8 @@ import '../../repositories/tracking_repository.dart';
 import '../../repositories/visit_repository.dart';
 import '../../widgets/web_shortcut_guide_modal.dart';
 import '../../widgets/app_reload_button.dart';
+import '../../widgets/ui/app_card.dart';
+import 'achievement_pager.dart';
 
 const _kIndonesianMonths = [
   'Januari',
@@ -59,6 +60,18 @@ const _kShortMonths = [
   'Des',
 ];
 
+/// Bagian beranda yang dimuat dan bisa gagal sendiri-sendiri.
+enum _Part {
+  visit,
+  achievement,
+  potensi,
+  invoice,
+  ph,
+  penawaran,
+  spk,
+  approval,
+}
+
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
@@ -75,15 +88,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   DateTime _selectedVisitPlanDate = DateTime.now();
   bool _isLoading = true;
-  bool _isLoadingVisitPlan = false;
-  bool _isLoadingPh = false;
-  bool _isLoadingPenawaran = false;
-  bool _isLoadingSpk = false;
-
-  int _visitRequestId = 0;
-  int _phRequestId = 0;
-  int _penRequestId = 0;
-  int _spkRequestId = 0;
+  final Set<_Part> _busy = {};
+  final Set<_Part> _failed = {};
+  final Map<_Part, String> _shown = {}; // periode data yang sedang tersimpan
+  final Map<_Part, int> _requests = {};
 
   // Selected Months for the 3 modules
   int _phMonth = DateTime.now().month;
@@ -228,18 +236,45 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     );
   }
 
+  /// Gagal dan tidak ada data untuk periode yang dipilih: jangan tampilkan angka.
+  bool _missing(_Part part) =>
+      _failed.contains(part) && _shown[part] != _periodOf(part);
+
+  String _periodOf(_Part part) => switch (part) {
+    _Part.visit => _formatYmd(_selectedVisitPlanDate),
+    _Part.ph => '$_phYear-$_phMonth',
+    _Part.penawaran => '$_penawaranYear-$_penawaranMonth',
+    _Part.spk => '$_spkYear-$_spkMonth',
+    _ => '${DateTime.now().year}-${DateTime.now().month}',
+  };
+
+  bool get _isOffline {
+    final isManager =
+        ref.read(authProvider).user?.jabatan.toUpperCase() == 'MANAGER';
+    return !_isLoading &&
+        _Part.values
+            .where((p) => isManager || p != _Part.approval)
+            .every(_failed.contains);
+  }
+
   // Computed Totals for Quick Stats
-  int get _totalActivePH =>
-      (_phStatusCounts['BELUM'] ?? 0) +
-      (_phStatusCounts['MINTA'] ?? 0) +
-      (_phStatusCounts['WAIT'] ?? 0);
+  int get _totalActivePH => _missing(_Part.ph)
+      ? 0
+      : (_phStatusCounts['BELUM'] ?? 0) +
+            (_phStatusCounts['MINTA'] ?? 0) +
+            (_phStatusCounts['WAIT'] ?? 0);
 
-  int get _totalActivePenawaran =>
-      (_penawaranStatusCounts['OPEN'] ?? 0) +
-      (_penawaranStatusCounts['PARSIAL'] ?? 0);
+  int get _totalActivePenawaran => _missing(_Part.penawaran)
+      ? 0
+      : (_penawaranStatusCounts['OPEN'] ?? 0) +
+            (_penawaranStatusCounts['PARSIAL'] ?? 0);
 
-  int get _totalActiveSpk =>
-      (_spkStatusCounts['BELUM'] ?? 0) + (_spkStatusCounts['PROSES'] ?? 0);
+  int get _totalActiveSpk => _missing(_Part.spk)
+      ? 0
+      : (_spkStatusCounts['BELUM'] ?? 0) + (_spkStatusCounts['PROSES'] ?? 0);
+
+  int get _approvalCount =>
+      _missing(_Part.approval) ? 0 : _unapprovedPenawaranCount;
 
   int get _grandTotalNotifications {
     final user = ref.read(authProvider).user;
@@ -247,7 +282,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     return _totalActivePH +
         _totalActivePenawaran +
         _totalActiveSpk +
-        (isManager ? _unapprovedPenawaranCount : 0);
+        (isManager ? _approvalCount : 0);
   }
 
   // Filtered Potensi
@@ -321,7 +356,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       },
                     ),
                     ...salesList.map((salesName) {
-                      final isSelected = currentSelected.toLowerCase() ==
+                      final isSelected =
+                          currentSelected.toLowerCase() ==
                           salesName.toLowerCase();
                       return ListTile(
                         title: Text(
@@ -378,7 +414,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   // Filtered Jatuh Tempo
   List<String> get _availableJatuhTempoSales {
-    final fromSummary = _invoiceJatuhTempoSummary?.availableSalesNames ?? const [];
+    final fromSummary =
+        _invoiceJatuhTempoSummary?.availableSalesNames ?? const [];
     if (fromSummary.isNotEmpty) return fromSummary;
     final set = <String>{};
     for (final it in _rawInvoiceJatuhTempoItems) {
@@ -443,129 +480,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     );
     if (picked != null && picked != _selectedVisitPlanDate) {
       setState(() => _selectedVisitPlanDate = picked);
-      _fetchVisitPlanCard();
-    }
-  }
-
-  Future<void> _fetchVisitPlanCard() async {
-    if (!mounted) return;
-    final reqId = ++_visitRequestId;
-    setState(() => _isLoadingVisitPlan = true);
-
-    final user = ref.read(authProvider).user;
-    final isManager = user?.jabatan.toUpperCase() == 'MANAGER';
-    final selectedDateStr = _formatYmd(_selectedVisitPlanDate);
-    final visitRepo = ref.read(visitRepositoryProvider);
-
-    try {
-      final visitList = await visitRepo.getVisitPlanList(
-        cabang: user?.cabang ?? '',
-        sales: user?.nama ?? '',
-        startDate: selectedDateStr,
-        endDate: selectedDateStr,
-        isManager: isManager,
-      );
-      if (!mounted || reqId != _visitRequestId) return;
-      setState(() {
-        _visitPlans = visitList;
-        _isLoadingVisitPlan = false;
-      });
-    } catch (_) {
-      if (!mounted || reqId != _visitRequestId) return;
-      setState(() => _isLoadingVisitPlan = false);
-    }
-  }
-
-  Future<void> _fetchPhCard() async {
-    if (!mounted) return;
-    final reqId = ++_phRequestId;
-    setState(() => _isLoadingPh = true);
-
-    final phStart = _getRangeStart(_phMonth, _phYear);
-    final phEnd = _getRangeEnd(_phMonth, _phYear);
-    final phRepo = ref.read(permintaanHargaRepositoryProvider);
-
-    try {
-      final results = await Future.wait([
-        phRepo.getStatusCounts(startDate: phStart, endDate: phEnd),
-        phRepo.getList(startDate: phStart, endDate: phEnd),
-      ]);
-      if (!mounted || reqId != _phRequestId) return;
-      final phCounts = results[0] as Map<String, int>;
-      final phList = results[1] as List<PermintaanHargaItem>;
-      setState(() {
-        _phStatusCounts = phCounts;
-        _recentPh = phList.take(3).toList();
-        _isLoadingPh = false;
-      });
-    } catch (_) {
-      if (!mounted || reqId != _phRequestId) return;
-      setState(() => _isLoadingPh = false);
-    }
-  }
-
-  Future<void> _fetchPenawaranCard() async {
-    if (!mounted) return;
-    final reqId = ++_penRequestId;
-    setState(() => _isLoadingPenawaran = true);
-
-    final penStart = _getRangeStart(_penawaranMonth, _penawaranYear);
-    final penEnd = _getRangeEnd(_penawaranMonth, _penawaranYear);
-    final trackingRepo = ref.read(trackingRepositoryProvider);
-
-    try {
-      final results = await Future.wait([
-        trackingRepo.getTrackingPenawaranStatusCounts(
-          startDate: penStart,
-          endDate: penEnd,
-        ),
-        trackingRepo.getTrackingPenawaranList(
-          startDate: penStart,
-          endDate: penEnd,
-        ),
-      ]);
-      if (!mounted || reqId != _penRequestId) return;
-      final penCounts = results[0] as Map<String, int>;
-      final penList = results[1] as List<TrackingPenawaranListItem>;
-      setState(() {
-        _penawaranStatusCounts = penCounts;
-        _recentPenawaran = penList.take(3).toList();
-        _isLoadingPenawaran = false;
-      });
-    } catch (_) {
-      if (!mounted || reqId != _penRequestId) return;
-      setState(() => _isLoadingPenawaran = false);
-    }
-  }
-
-  Future<void> _fetchSpkCard() async {
-    if (!mounted) return;
-    final reqId = ++_spkRequestId;
-    setState(() => _isLoadingSpk = true);
-
-    final spkStart = _getRangeStart(_spkMonth, _spkYear);
-    final spkEnd = _getRangeEnd(_spkMonth, _spkYear);
-    final trackingRepo = ref.read(trackingRepositoryProvider);
-
-    try {
-      final results = await Future.wait([
-        trackingRepo.getTrackingSpkStatusCounts(
-          startDate: spkStart,
-          endDate: spkEnd,
-        ),
-        trackingRepo.getTrackingSpkList(startDate: spkStart, endDate: spkEnd),
-      ]);
-      if (!mounted || reqId != _spkRequestId) return;
-      final spkCounts = results[0] as Map<String, int>;
-      final spkList = results[1] as List<TrackingSpkListItem>;
-      setState(() {
-        _spkStatusCounts = spkCounts;
-        _recentSpk = spkList.take(3).toList();
-        _isLoadingSpk = false;
-      });
-    } catch (_) {
-      if (!mounted || reqId != _spkRequestId) return;
-      setState(() => _isLoadingSpk = false);
+      _fetchPart(_Part.visit);
     }
   }
 
@@ -589,144 +504,170 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   Future<void> _fetchDashboardData() async {
     if (!mounted) return;
     setState(() => _isLoading = true);
+    await Future.wait(_Part.values.map(_fetchPart));
+    if (mounted) setState(() => _isLoading = false);
+  }
 
+  Future<void> _fetchPart(_Part part) async {
+    if (!mounted) return;
+    final id = _requests[part] = (_requests[part] ?? 0) + 1;
+    final period = _periodOf(part);
+    setState(() => _busy.add(part));
+    try {
+      final apply = await _request(part);
+      if (!mounted || id != _requests[part]) return;
+      setState(() {
+        apply();
+        _shown[part] = period;
+        _failed.remove(part);
+        _busy.remove(part);
+      });
+    } catch (_) {
+      if (!mounted || id != _requests[part]) return;
+      setState(() {
+        _failed.add(part);
+        _busy.remove(part);
+      });
+    }
+  }
+
+  /// Manager melihat gabungan semua user, selain itu baris milik sendiri.
+  AchievementUserRow? _myAchievementRow(List<AchievementUserRow> rows) {
+    final user = ref.read(authProvider).user;
+    if (rows.isEmpty) return null;
+    if (user?.jabatan.toUpperCase() != 'MANAGER') {
+      return rows.firstWhere(
+        (r) => r.nama.toLowerCase() == (user?.nama ?? '').toLowerCase(),
+        orElse: () => rows.first,
+      );
+    }
+    final target = rows.fold<double>(0, (acc, r) => acc + r.target);
+    final real = rows.fold<double>(0, (acc, r) => acc + r.realisasi);
+    final pct = target > 0 ? (real / target) * 100 : 0.0;
+    return AchievementUserRow(
+      kode: 'ALL',
+      nama: 'Rekap Semua User',
+      target: target,
+      realisasi: real,
+      ach: pct.clamp(0, 500),
+    );
+  }
+
+  /// Januari sampai bulan berjalan, memakai sumber yang sama dengan kartu
+  /// bulan ini. Satu bulan gagal berarti gagal semua, agar tidak tampil bolong.
+  // shortcut: satu request per bulan; buat endpoint rekap bulanan bila lambat.
+  Future<List<AchievementUserRow?>> _loadAchievementYear() {
+    final repo = ref.read(achievementRepositoryProvider);
+    final now = DateTime.now();
+    return Future.wait([
+      for (var month = 1; month <= now.month; month++)
+        repo
+            .getOmsetRange(
+              fromYear: now.year,
+              fromMonth: month,
+              toYear: now.year,
+              toMonth: month,
+            )
+            .then(_myAchievementRow),
+    ]);
+  }
+
+  /// Mengambil data satu bagian; hasilnya fungsi yang memasangnya ke state.
+  Future<VoidCallback> _request(_Part part) async {
     final user = ref.read(authProvider).user;
     final isManager = user?.jabatan.toUpperCase() == 'MANAGER';
-
-    final selectedDateStr = _formatYmd(_selectedVisitPlanDate);
-    final phStart = _getRangeStart(_phMonth, _phYear);
-    final phEnd = _getRangeEnd(_phMonth, _phYear);
-    final penStart = _getRangeStart(_penawaranMonth, _penawaranYear);
-    final penEnd = _getRangeEnd(_penawaranMonth, _penawaranYear);
-    final spkStart = _getRangeStart(_spkMonth, _spkYear);
-    final spkEnd = _getRangeEnd(_spkMonth, _spkYear);
-
     final now = DateTime.now();
-    final curStart = _getRangeStart(now.month, now.year);
-    final curEnd = _getRangeEnd(now.month, now.year);
 
-    final visitRepo = ref.read(visitRepositoryProvider);
-    final achRepo = ref.read(achievementRepositoryProvider);
-    final phRepo = ref.read(permintaanHargaRepositoryProvider);
-    final trackingRepo = ref.read(trackingRepositoryProvider);
-    final potensiRepo = ref.read(potensiRepositoryProvider);
-    final penawaranRepo = ref.read(penawaranRepositoryProvider);
-    final jatuhTempoRepo = ref.read(invoiceJatuhTempoRepositoryProvider);
-
-    try {
-      final results = await Future.wait([
-        // 0: visit plan
-        visitRepo.getVisitPlanList(
-          cabang: user?.cabang ?? '',
-          sales: user?.nama ?? '',
-          startDate: selectedDateStr,
-          endDate: selectedDateStr,
-          isManager: isManager,
-        ),
-        // 1: ph counts
-        phRepo.getStatusCounts(startDate: phStart, endDate: phEnd),
-        // 2: ph recent list
-        phRepo.getList(startDate: phStart, endDate: phEnd),
-        // 3: penawaran counts
-        trackingRepo.getTrackingPenawaranStatusCounts(
-          startDate: penStart,
-          endDate: penEnd,
-        ),
-        // 4: penawaran recent list
-        trackingRepo.getTrackingPenawaranList(
-          startDate: penStart,
-          endDate: penEnd,
-        ),
-        // 5: spk counts
-        trackingRepo.getTrackingSpkStatusCounts(
-          startDate: spkStart,
-          endDate: spkEnd,
-        ),
-        // 6: spk recent list
-        trackingRepo.getTrackingSpkList(startDate: spkStart, endDate: spkEnd),
-        // 7: achievement range
-        achRepo.getOmsetRange(
-          fromYear: now.year,
-          fromMonth: now.month,
-          toYear: now.year,
-          toMonth: now.month,
-        ),
-        // 8: potensi list
-        potensiRepo.getPotensiList(startDate: curStart, endDate: curEnd),
-        // 9: unapproved penawaran for manager
-        isManager
-            ? penawaranRepo.getPenawaranList(
-                approvalStatus: 'UNAPPROVED',
-                limit: 100,
-              )
-            : Future.value(<PenawaranListItem>[]),
-        // 10: invoice jatuh tempo (seluruh tagihan overdue kumulatif s/d bulan aplikasi)
-        jatuhTempoRepo.getInvoiceJatuhTempo(
-          month: now.month,
-          year: now.year,
-        ),
-      ]);
-
-      if (mounted) {
-        final visitList = results[0] as List<VisitModel>;
-        final phCounts = results[1] as Map<String, int>;
-        final phList = results[2] as List<PermintaanHargaItem>;
-        final penCounts = results[3] as Map<String, int>;
-        final penList = results[4] as List<TrackingPenawaranListItem>;
-        final spkCounts = results[5] as Map<String, int>;
-        final spkList = results[6] as List<TrackingSpkListItem>;
-        final achRows = results[7] as List<AchievementUserRow>;
-        final potensiRes = results[8] as PotensiResult;
-        final unapprovedList = results[9] as List<PenawaranListItem>;
-        final jatuhTempoRes = results[10] as InvoiceJatuhTempoResult;
-
-        AchievementUserRow? myAch;
-        if (achRows.isNotEmpty) {
-          if (isManager) {
-            final totalTarget = achRows.fold<double>(
-              0,
-              (acc, r) => acc + r.target,
+    switch (part) {
+      case _Part.visit:
+        final date = _formatYmd(_selectedVisitPlanDate);
+        final visits = await ref
+            .read(visitRepositoryProvider)
+            .getVisitPlanList(
+              cabang: user?.cabang ?? '',
+              sales: user?.nama ?? '',
+              startDate: date,
+              endDate: date,
+              isManager: isManager,
             );
-            final totalReal = achRows.fold<double>(
-              0,
-              (acc, r) => acc + r.realisasi,
-            );
-            final achPct = totalTarget > 0
-                ? (totalReal / totalTarget) * 100
-                : 0.0;
-            myAch = AchievementUserRow(
-              kode: 'ALL',
-              nama: 'Rekap Semua User',
-              target: totalTarget,
-              realisasi: totalReal,
-              ach: achPct.clamp(0, 500),
-            );
-          } else {
-            myAch = achRows.firstWhere(
-              (r) => r.nama.toLowerCase() == (user?.nama ?? '').toLowerCase(),
-              orElse: () => achRows.first,
-            );
-          }
-        }
+        return () => _visitPlans = visits;
 
-        setState(() {
-          _visitPlans = visitList;
-          _phStatusCounts = phCounts;
-          _recentPh = phList.take(3).toList();
-          _penawaranStatusCounts = penCounts;
-          _recentPenawaran = penList.take(3).toList();
-          _spkStatusCounts = spkCounts;
-          _recentSpk = spkList.take(3).toList();
-          _myAchievement = myAch;
-          _rawPotensiItems = potensiRes.list;
-          _unapprovedPenawaranCount = unapprovedList.length;
-          _invoiceJatuhTempoSummary = jatuhTempoRes.summary;
-          _rawInvoiceJatuhTempoItems = jatuhTempoRes.items;
-          _isLoading = false;
-        });
-      }
-    } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+      case _Part.ph:
+        final repo = ref.read(permintaanHargaRepositoryProvider);
+        final start = _getRangeStart(_phMonth, _phYear);
+        final end = _getRangeEnd(_phMonth, _phYear);
+        final (counts, list) = await (
+          repo.getStatusCounts(startDate: start, endDate: end),
+          repo.getList(startDate: start, endDate: end),
+        ).wait;
+        return () {
+          _phStatusCounts = counts;
+          _recentPh = list.take(3).toList();
+        };
+
+      case _Part.penawaran:
+        final repo = ref.read(trackingRepositoryProvider);
+        final start = _getRangeStart(_penawaranMonth, _penawaranYear);
+        final end = _getRangeEnd(_penawaranMonth, _penawaranYear);
+        final (counts, list) = await (
+          repo.getTrackingPenawaranStatusCounts(startDate: start, endDate: end),
+          repo.getTrackingPenawaranList(startDate: start, endDate: end),
+        ).wait;
+        return () {
+          _penawaranStatusCounts = counts;
+          _recentPenawaran = list.take(3).toList();
+        };
+
+      case _Part.spk:
+        final repo = ref.read(trackingRepositoryProvider);
+        final start = _getRangeStart(_spkMonth, _spkYear);
+        final end = _getRangeEnd(_spkMonth, _spkYear);
+        final (counts, list) = await (
+          repo.getTrackingSpkStatusCounts(startDate: start, endDate: end),
+          repo.getTrackingSpkList(startDate: start, endDate: end),
+        ).wait;
+        return () {
+          _spkStatusCounts = counts;
+          _recentSpk = list.take(3).toList();
+        };
+
+      case _Part.achievement:
+        final rows = await ref
+            .read(achievementRepositoryProvider)
+            .getOmsetRange(
+              fromYear: now.year,
+              fromMonth: now.month,
+              toYear: now.year,
+              toMonth: now.month,
+            );
+        final mine = _myAchievementRow(rows);
+        return () => _myAchievement = mine;
+
+      case _Part.potensi:
+        final result = await ref
+            .read(potensiRepositoryProvider)
+            .getPotensiList(
+              startDate: _getRangeStart(now.month, now.year),
+              endDate: _getRangeEnd(now.month, now.year),
+            );
+        return () => _rawPotensiItems = result.list;
+
+      case _Part.invoice:
+        // Seluruh tagihan overdue kumulatif s/d bulan aplikasi.
+        final result = await ref
+            .read(invoiceJatuhTempoRepositoryProvider)
+            .getInvoiceJatuhTempo(month: now.month, year: now.year);
+        return () {
+          _invoiceJatuhTempoSummary = result.summary;
+          _rawInvoiceJatuhTempoItems = result.items;
+        };
+
+      case _Part.approval:
+        if (!isManager) return () {};
+        final list = await ref
+            .read(penawaranRepositoryProvider)
+            .getPenawaranList(approvalStatus: 'UNAPPROVED', limit: 100);
+        return () => _unapprovedPenawaranCount = list.length;
     }
   }
 
@@ -948,7 +889,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                             icon: Icons.schedule,
                             color: const Color(0xFF6B7280),
                             label: 'Belum',
-                            count: _phStatusCounts['BELUM'] ?? 0,
+                            count: _missing(_Part.ph)
+                                ? null
+                                : _phStatusCounts['BELUM'] ?? 0,
                             onTap: () {
                               Navigator.pop(dialogCtx);
                               context.push('/permintaan-harga');
@@ -958,7 +901,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                             icon: Icons.description,
                             color: const Color(0xFFDC2626),
                             label: 'Minta',
-                            count: _phStatusCounts['MINTA'] ?? 0,
+                            count: _missing(_Part.ph)
+                                ? null
+                                : _phStatusCounts['MINTA'] ?? 0,
                             onTap: () {
                               Navigator.pop(dialogCtx);
                               context.push('/permintaan-harga');
@@ -968,7 +913,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                             icon: Icons.hourglass_empty,
                             color: const Color(0xFF16A34A),
                             label: 'Wait',
-                            count: _phStatusCounts['WAIT'] ?? 0,
+                            count: _missing(_Part.ph)
+                                ? null
+                                : _phStatusCounts['WAIT'] ?? 0,
                             onTap: () {
                               Navigator.pop(dialogCtx);
                               context.push('/permintaan-harga');
@@ -978,7 +925,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                             icon: Icons.handshake,
                             color: const Color(0xFF6B21A8),
                             label: 'Nego',
-                            count: _phStatusCounts['NEGO'] ?? 0,
+                            count: _missing(_Part.ph)
+                                ? null
+                                : _phStatusCounts['NEGO'] ?? 0,
                             onTap: () {
                               Navigator.pop(dialogCtx);
                               context.push('/permintaan-harga');
@@ -988,7 +937,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                             icon: Icons.check_circle,
                             color: const Color(0xFF18181B),
                             label: 'Done',
-                            count: _phStatusCounts['DONE'] ?? 0,
+                            count: _missing(_Part.ph)
+                                ? null
+                                : _phStatusCounts['DONE'] ?? 0,
                             onTap: () {
                               Navigator.pop(dialogCtx);
                               context.push('/permintaan-harga');
@@ -998,7 +949,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                             icon: Icons.cancel,
                             color: const Color(0xFF2563EB),
                             label: 'Cancel',
-                            count: _phStatusCounts['CANCEL'] ?? 0,
+                            count: _missing(_Part.ph)
+                                ? null
+                                : _phStatusCounts['CANCEL'] ?? 0,
                             onTap: () {
                               Navigator.pop(dialogCtx);
                               context.push('/permintaan-harga');
@@ -1015,7 +968,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                           _buildStatusItemRow(
                             dotColor: const Color(0xFFEF4444),
                             label: 'OPEN',
-                            count: _penawaranStatusCounts['OPEN'] ?? 0,
+                            count: _missing(_Part.penawaran)
+                                ? null
+                                : _penawaranStatusCounts['OPEN'] ?? 0,
                             onTap: () {
                               Navigator.pop(dialogCtx);
                               context.push('/penawaran');
@@ -1024,7 +979,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                           _buildStatusItemRow(
                             dotColor: const Color(0xFF3B82F6),
                             label: 'PARSIAL',
-                            count: _penawaranStatusCounts['PARSIAL'] ?? 0,
+                            count: _missing(_Part.penawaran)
+                                ? null
+                                : _penawaranStatusCounts['PARSIAL'] ?? 0,
                             onTap: () {
                               Navigator.pop(dialogCtx);
                               context.push('/penawaran');
@@ -1033,7 +990,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                           _buildStatusItemRow(
                             dotColor: const Color(0xFF10B981),
                             label: 'CLOSE',
-                            count: _penawaranStatusCounts['CLOSE'] ?? 0,
+                            count: _missing(_Part.penawaran)
+                                ? null
+                                : _penawaranStatusCounts['CLOSE'] ?? 0,
                             onTap: () {
                               Navigator.pop(dialogCtx);
                               context.push('/penawaran');
@@ -1045,17 +1004,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                             const SizedBox(height: 16),
                             _buildModalSectionHeader(
                               title: 'Penawaran (Approval)',
-                              totalBadge: _unapprovedPenawaranCount,
+                              totalBadge: _approvalCount,
                             ),
                             const SizedBox(height: 6),
                             _buildStatusItemRow(
                               icon: Icons.schedule,
                               color: const Color(0xFFF59E0B),
-                              badgeColor: _unapprovedPenawaranCount > 0
+                              badgeColor: _approvalCount > 0
                                   ? const Color(0xFFEF4444)
                                   : const Color(0xFF10B981),
                               label: 'Belum Diapprove',
-                              count: _unapprovedPenawaranCount,
+                              count: _missing(_Part.approval)
+                                  ? null
+                                  : _unapprovedPenawaranCount,
                               onTap: () {
                                 Navigator.pop(dialogCtx);
                                 context.push('/penawaran');
@@ -1073,7 +1034,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                           _buildStatusItemRow(
                             dotColor: const Color(0xFFEF4444),
                             label: 'OPEN',
-                            count: _spkStatusCounts['BELUM'] ?? 0,
+                            count: _missing(_Part.spk)
+                                ? null
+                                : _spkStatusCounts['BELUM'] ?? 0,
                             onTap: () {
                               Navigator.pop(dialogCtx);
                               context.push('/tracking-spk');
@@ -1082,7 +1045,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                           _buildStatusItemRow(
                             dotColor: const Color(0xFFF59E0B),
                             label: 'PROSES',
-                            count: _spkStatusCounts['PROSES'] ?? 0,
+                            count: _missing(_Part.spk)
+                                ? null
+                                : _spkStatusCounts['PROSES'] ?? 0,
                             onTap: () {
                               Navigator.pop(dialogCtx);
                               context.push('/tracking-spk');
@@ -1091,7 +1056,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                           _buildStatusItemRow(
                             dotColor: const Color(0xFF10B981),
                             label: 'CLOSE',
-                            count: _spkStatusCounts['SUDAH'] ?? 0,
+                            count: _missing(_Part.spk)
+                                ? null
+                                : _spkStatusCounts['SUDAH'] ?? 0,
                             onTap: () {
                               Navigator.pop(dialogCtx);
                               context.push('/tracking-spk');
@@ -1181,7 +1148,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     Color? dotColor,
     Color? badgeColor,
     required String label,
-    required int count,
+    required int? count,
     VoidCallback? onTap,
   }) {
     final effectiveBadgeColor =
@@ -1241,7 +1208,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   ),
                   alignment: Alignment.center,
                   child: Text(
-                    '$count',
+                    '${count ?? '—'}',
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 11,
@@ -1312,14 +1279,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         drawer: isMobile
             ? _buildSidebarDrawer(user)
             : (isTablet
-                ? Drawer(
-                    width: 260,
-                    backgroundColor: Colors.white,
-                    child: SafeArea(
-                      child: _buildDesktopSidebar(user, isOverlay: true),
-                    ),
-                  )
-                : null),
+                  ? Drawer(
+                      width: 260,
+                      backgroundColor: Colors.white,
+                      child: SafeArea(
+                        child: _buildDesktopSidebar(user, isOverlay: true),
+                      ),
+                    )
+                  : null),
         body: SafeArea(
           child: Row(
             children: [
@@ -1370,19 +1337,44 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _buildVisitPlanCard(isManager),
+                      if (_isOffline) _buildOfflineNotice(),
+                      _section(
+                        _Part.visit,
+                        'Visit Plan',
+                        _buildVisitPlanCard(isManager),
+                      ),
                       const SizedBox(height: 14),
-                      _buildAchievementCard(currencyFormat),
+                      _section(
+                        _Part.achievement,
+                        'Achievement',
+                        _buildAchievementCard(currencyFormat),
+                      ),
                       const SizedBox(height: 14),
-                      _buildPotensiCard(currencyFormat),
+                      _section(
+                        _Part.potensi,
+                        'Potensi',
+                        _buildPotensiCard(currencyFormat),
+                      ),
                       const SizedBox(height: 14),
-                      _buildInvoiceJatuhTempoCard(currencyFormat),
+                      _section(
+                        _Part.invoice,
+                        'Invoice Jatuh Tempo',
+                        _buildInvoiceJatuhTempoCard(currencyFormat),
+                      ),
                       const SizedBox(height: 14),
-                      _buildPhModuleCard(),
+                      _section(
+                        _Part.ph,
+                        'Permintaan Harga',
+                        _buildPhModuleCard(),
+                      ),
                       const SizedBox(height: 14),
-                      _buildPenawaranModuleCard(),
+                      _section(
+                        _Part.penawaran,
+                        'Penawaran',
+                        _buildPenawaranModuleCard(),
+                      ),
                       const SizedBox(height: 14),
-                      _buildSpkModuleCard(),
+                      _section(_Part.spk, 'SPK', _buildSpkModuleCard()),
                       const SizedBox(height: 28),
                     ],
                   ),
@@ -1435,19 +1427,44 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _buildVisitPlanCard(isManager),
+                      if (_isOffline) _buildOfflineNotice(),
+                      _section(
+                        _Part.visit,
+                        'Visit Plan',
+                        _buildVisitPlanCard(isManager),
+                      ),
                       const SizedBox(height: 16),
-                      _buildAchievementCard(currencyFormat),
+                      _section(
+                        _Part.achievement,
+                        'Achievement',
+                        _buildAchievementCard(currencyFormat),
+                      ),
                       const SizedBox(height: 16),
-                      _buildPotensiCard(currencyFormat),
+                      _section(
+                        _Part.potensi,
+                        'Potensi',
+                        _buildPotensiCard(currencyFormat),
+                      ),
                       const SizedBox(height: 16),
-                      _buildInvoiceJatuhTempoCard(currencyFormat),
+                      _section(
+                        _Part.invoice,
+                        'Invoice Jatuh Tempo',
+                        _buildInvoiceJatuhTempoCard(currencyFormat),
+                      ),
                       const SizedBox(height: 16),
-                      _buildPhModuleCard(),
+                      _section(
+                        _Part.ph,
+                        'Permintaan Harga',
+                        _buildPhModuleCard(),
+                      ),
                       const SizedBox(height: 16),
-                      _buildPenawaranModuleCard(),
+                      _section(
+                        _Part.penawaran,
+                        'Penawaran',
+                        _buildPenawaranModuleCard(),
+                      ),
                       const SizedBox(height: 16),
-                      _buildSpkModuleCard(),
+                      _section(_Part.spk, 'SPK', _buildSpkModuleCard()),
                       const SizedBox(height: 32),
                     ],
                   ),
@@ -1505,6 +1522,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     'PlanToday',
                     style: TextStyle(
                       fontSize: 24,
+                      height: 1.15,
                       fontWeight: FontWeight.w900,
                       letterSpacing: -0.4,
                       color: Colors.white,
@@ -1515,6 +1533,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   'v${ref.watch(versionProvider).currentVersion}',
                   style: const TextStyle(
                     fontSize: 10,
+                    height: 1.15,
                     fontWeight: FontWeight.w700,
                     color: Color(0xFF94A3B8),
                     letterSpacing: 0.3,
@@ -1732,7 +1751,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       children: [
         Expanded(
           child: _buildQuickStatCard(
-            number: '$_totalActivePH',
+            number: _missing(_Part.ph) ? '—' : '$_totalActivePH',
             label: 'PH Pending',
             color: const Color(0xFFEF4444),
             onTap: () => context.push('/permintaan-harga'),
@@ -1742,7 +1761,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         const SizedBox(width: 10),
         Expanded(
           child: _buildQuickStatCard(
-            number: '$_totalActivePenawaran',
+            number: _missing(_Part.penawaran) ? '—' : '$_totalActivePenawaran',
             label: 'Penawaran Open',
             color: const Color(0xFF3B82F6),
             onTap: () => context.push('/penawaran'),
@@ -1752,7 +1771,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         const SizedBox(width: 10),
         Expanded(
           child: _buildQuickStatCard(
-            number: '$_totalActiveSpk',
+            number: _missing(_Part.spk) ? '—' : '$_totalActiveSpk',
             label: 'SPK Open',
             color: const Color(0xFF10B981),
             onTap: () => context.push('/tracking-spk'),
@@ -1760,6 +1779,95 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildOfflineNotice() {
+    final stale = _failed.any((p) => !_missing(p));
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: AppCard(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            const Icon(Icons.cloud_off_rounded, color: AppColors.muted),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'Tidak dapat terhubung ke server.'
+                '${stale ? ' Data yang tampil belum diperbarui.' : ''}',
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.ink,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: _fetchDashboardData,
+              child: const Text('Muat Ulang'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Kartu asli bila datanya ada; "—" bila gagal tanpa data; diberi
+  /// keterangan bila yang tampil data lama.
+  Widget _section(_Part part, String title, Widget card) {
+    if (!_failed.contains(part)) return card;
+    final retry = _isOffline
+        ? null
+        : TextButton(
+            onPressed: _busy.contains(part) ? null : () => _fetchPart(part),
+            child: Text(_busy.contains(part) ? 'Memuat...' : 'Coba Lagi'),
+          );
+    const muted = TextStyle(
+      fontSize: 12,
+      fontWeight: FontWeight.w600,
+      color: AppColors.muted,
+    );
+
+    if (!_missing(part)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (retry != null)
+            Row(
+              children: [
+                const Expanded(child: Text('Belum diperbarui', style: muted)),
+                retry,
+              ],
+            ),
+          card,
+        ],
+      );
+    }
+
+    return AppCard(
+      padding: const EdgeInsets.all(20),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w900,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text('— Gagal memuat', style: muted),
+              ],
+            ),
+          ),
+          ?retry,
+        ],
+      ),
     );
   }
 
@@ -1777,7 +1885,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         child: Stack(
           children: [
             _buildCardTopAccent(accentColor: const Color(0xFF4F46E5)),
-            if (_isLoadingVisitPlan)
+            if (_busy.contains(_Part.visit))
               const Positioned(
                 left: 0,
                 right: 0,
@@ -1929,7 +2037,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                               _selectedVisitPlanDate = _selectedVisitPlanDate
                                   .subtract(const Duration(days: 1));
                             });
-                            _fetchVisitPlanCard();
+                            _fetchPart(_Part.visit);
                           },
                           child: Container(
                             width: 36,
@@ -1977,7 +2085,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                               _selectedVisitPlanDate = _selectedVisitPlanDate
                                   .add(const Duration(days: 1));
                             });
-                            _fetchVisitPlanCard();
+                            _fetchPart(_Part.visit);
                           },
                           child: Container(
                             width: 36,
@@ -2342,183 +2450,138 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             _buildCardTopAccent(accentColor: const Color(0xFF6366F1)),
             Padding(
               padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Row(
-                        children: [
-                          Icon(
-                            Icons.stars_rounded,
-                            size: 20,
-                            color: Color(0xFF6366F1),
-                          ),
-                          SizedBox(width: 8),
-                          Text(
-                            'Achievement Bulan Ini',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w900,
-                              color: Color(0xFF0F172A),
+              child: AchievementPager(
+                onDetail: () => context.push('/achievement'),
+                loadYear: _loadAchievementYear,
+                monthPage: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Dua Kartu Target vs Realisasi
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF8FAFC),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: const Color.fromRGBO(15, 23, 42, 0.06),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Target Bulan Ini',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF64748B),
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  currencyFormat.format(
+                                    _myAchievement?.target ?? 0,
+                                  ),
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w900,
+                                    color: Color(0xFF0F172A),
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
                             ),
                           ),
-                        ],
-                      ),
-                      GestureDetector(
-                        onTap: () => context.push('/achievement'),
-                        child: const Row(
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF8FAFC),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: const Color.fromRGBO(15, 23, 42, 0.06),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Realisasi Bulan Ini',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF64748B),
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  currencyFormat.format(
+                                    _myAchievement?.realisasi ?? 0,
+                                  ),
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w900,
+                                    color: Color(0xFF10B981),
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Persentase & Progress Bar
+                    Builder(
+                      builder: (context) {
+                        final achReal = _myAchievement?.ach ?? 0.0;
+                        final achColor = achievementColor(achReal);
+
+                        return Row(
                           children: [
                             Text(
-                              'Detail',
+                              '${achReal.toStringAsFixed(1)}%',
                               style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                                color: Color(0xFF4F46E5),
+                                fontSize: 13,
+                                fontWeight: FontWeight.w900,
+                                color: achColor,
                               ),
                             ),
-                            Icon(
-                              Icons.chevron_right_rounded,
-                              size: 16,
-                              color: Color(0xFF4F46E5),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(99),
+                                child: LinearProgressIndicator(
+                                  value: (achReal / 100).clamp(0.0, 1.0),
+                                  minHeight: 8,
+                                  backgroundColor: const Color(0xFFE2E8F0),
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                    achColor,
+                                  ),
+                                ),
+                              ),
                             ),
                           ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-
-                  // Dua Kartu Target vs Realisasi
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 12,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF8FAFC),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: const Color.fromRGBO(15, 23, 42, 0.06),
-                            ),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Target Bulan Ini',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: Color(0xFF64748B),
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                currencyFormat.format(
-                                  _myAchievement?.target ?? 0,
-                                ),
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w900,
-                                  color: Color(0xFF0F172A),
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 12,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF8FAFC),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: const Color.fromRGBO(15, 23, 42, 0.06),
-                            ),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Realisasi Bulan Ini',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: Color(0xFF64748B),
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                currencyFormat.format(
-                                  _myAchievement?.realisasi ?? 0,
-                                ),
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w900,
-                                  color: Color(0xFF10B981),
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-
-                  // Persentase & Progress Bar
-                  Builder(
-                    builder: (context) {
-                      final achReal = _myAchievement?.ach ?? 0.0;
-                      final achColor = achReal >= 80
-                          ? const Color(0xFF10B981)
-                          : achReal >= 50
-                          ? const Color(0xFFF59E0B)
-                          : const Color(0xFFEF4444);
-
-                      return Row(
-                        children: [
-                          Text(
-                            '${achReal.toStringAsFixed(1)}%',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w900,
-                              color: achColor,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(99),
-                              child: LinearProgressIndicator(
-                                value: (achReal / 100).clamp(0.0, 1.0),
-                                minHeight: 8,
-                                backgroundColor: const Color(0xFFE2E8F0),
-                                valueColor: AlwaysStoppedAnimation<Color>(
-                                  achColor,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                ],
+                        );
+                      },
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
@@ -3025,8 +3088,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       )
                     else
                       ...salesGroups.map((grp) {
-                        final isSalExpanded = _expandedHomeInkasoSales
-                            .contains(grp.salNama);
+                        final isSalExpanded = _expandedHomeInkasoSales.contains(
+                          grp.salNama,
+                        );
                         return Container(
                           margin: const EdgeInsets.only(bottom: 8),
                           decoration: BoxDecoration(
@@ -3256,7 +3320,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       stripeColor: const Color(0xFFEF4444),
       title: 'Permintaan Harga Terbaru',
       periodText: '${_kShortMonths[_phMonth - 1]} $_phYear',
-      isLoading: _isLoadingPh,
+      isLoading: _busy.contains(_Part.ph),
       onSelectPeriod: () {
         _showMonthYearPicker(
           target: 'PH',
@@ -3267,7 +3331,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               _phMonth = m;
               _phYear = y;
             });
-            _fetchPhCard();
+            _fetchPart(_Part.ph);
           },
         );
       },
@@ -3327,7 +3391,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       stripeColor: const Color(0xFF3B82F6),
       title: 'Penawaran Terbaru',
       periodText: '${_kShortMonths[_penawaranMonth - 1]} $_penawaranYear',
-      isLoading: _isLoadingPenawaran,
+      isLoading: _busy.contains(_Part.penawaran),
       onSelectPeriod: () {
         _showMonthYearPicker(
           target: 'Penawaran',
@@ -3338,7 +3402,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               _penawaranMonth = m;
               _penawaranYear = y;
             });
-            _fetchPenawaranCard();
+            _fetchPart(_Part.penawaran);
           },
         );
       },
@@ -3403,7 +3467,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       stripeColor: const Color(0xFF10B981),
       title: 'SPK Terbaru',
       periodText: '${_kShortMonths[_spkMonth - 1]} $_spkYear',
-      isLoading: _isLoadingSpk,
+      isLoading: _busy.contains(_Part.spk),
       onSelectPeriod: () {
         _showMonthYearPicker(
           target: 'SPK',
@@ -3414,7 +3478,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               _spkMonth = m;
               _spkYear = y;
             });
-            _fetchSpkCard();
+            _fetchPart(_Part.spk);
           },
         );
       },
@@ -3473,6 +3537,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }
 
   // ── PERMANENT SIDEBAR UNTUK DESKTOP / OVERLAY TABLET (Width: 260px)
+  /// File logo punya tepi putih lebar (gambar hanya ±60% kanvas): diperbesar.
+  Widget _buildLogo(double size) => SizedBox.square(
+    dimension: size,
+    child: ClipRect(
+      child: Transform.scale(
+        scale: 1.55,
+        child: Image.asset(AppAssets.logo, fit: BoxFit.contain),
+      ),
+    ),
+  );
+
   Widget _buildDesktopSidebar(dynamic user, {bool isOverlay = false}) {
     final initials = (user?.nama ?? 'U')
         .split(' ')
@@ -3605,43 +3680,41 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         children: [
           // 1. Logo Branding Header
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
             decoration: const BoxDecoration(
               border: Border(bottom: BorderSide(color: Color(0xFFF1F5F9))),
             ),
             child: Row(
               children: [
-                Image.asset(
-                  AppAssets.logo,
-                  width: 38,
-                  height: 38,
-                  fit: BoxFit.contain,
-                ),
-                const SizedBox(width: 12),
+                _buildLogo(52),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      ShaderMask(
-                        shaderCallback: (bounds) => const LinearGradient(
-                          colors: [Color(0xFF4F46E5), Color(0xFF00B4D8)],
-                          begin: Alignment.centerLeft,
-                          end: Alignment.centerRight,
-                        ).createShader(bounds),
-                        child: const Text(
-                          'PlanToday',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: -0.4,
-                            color: Colors.white,
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: ShaderMask(
+                          shaderCallback: (bounds) => const LinearGradient(
+                            colors: [Color(0xFF4F46E5), Color(0xFF00B4D8)],
+                            begin: Alignment.centerLeft,
+                            end: Alignment.centerRight,
+                          ).createShader(bounds),
+                          child: const Text(
+                            'PlanToday',
+                            style: TextStyle(
+                              fontSize: 28,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: -0.4,
+                              color: Colors.white,
+                            ),
                           ),
                         ),
                       ),
                       Text(
                         'v${ref.watch(versionProvider).currentVersion}',
                         style: const TextStyle(
-                          fontSize: 10,
+                          fontSize: 11,
                           fontWeight: FontWeight.w700,
                           color: Color(0xFF94A3B8),
                           letterSpacing: 0.3,
@@ -3806,7 +3879,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                           badgeCount = _totalActivePH;
                         } else if (title == 'Penawaran') {
                           badgeCount = isManager
-                              ? _unapprovedPenawaranCount
+                              ? _approvalCount
                               : _totalActivePenawaran;
                         } else if (title == 'Tracking Penawaran') {
                           badgeCount = _totalActivePenawaran;
@@ -3949,12 +4022,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         children: [
           const SizedBox(height: 16),
           // Logo Mini
-          Image.asset(
-            AppAssets.logo,
-            width: 38,
-            height: 38,
-            fit: BoxFit.contain,
-          ),
+          _buildLogo(48),
           const SizedBox(height: 10),
           // Tombol Expand ke Overlay Sidebar Berlabel
           Tooltip(
@@ -4051,7 +4119,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     icon: Icons.receipt_outlined,
                     tooltip: 'Penawaran',
                     badgeCount: isManager
-                        ? _unapprovedPenawaranCount
+                        ? _approvalCount
                         : _totalActivePenawaran,
                     onTap: () => context.push('/penawaran'),
                   ),
@@ -4169,8 +4237,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   top: 3,
                   right: 3,
                   child: Container(
-                    constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
-                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                    constraints: const BoxConstraints(
+                      minWidth: 16,
+                      minHeight: 16,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 1,
+                    ),
                     decoration: BoxDecoration(
                       color: const Color(0xFFEF4444),
                       borderRadius: BorderRadius.circular(99),
@@ -5128,7 +5202,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                             badgeCount = _totalActivePH;
                           } else if (title == 'Penawaran') {
                             badgeCount = isManager
-                                ? _unapprovedPenawaranCount
+                                ? _approvalCount
                                 : _totalActivePenawaran;
                           } else if (title == 'Tracking Penawaran') {
                             badgeCount = _totalActivePenawaran;

@@ -5,6 +5,7 @@ import '../core/network/api_client.dart';
 import '../models/map_model.dart';
 import '../models/mutation_result.dart';
 import '../providers/auth_provider.dart';
+import '../core/network/load_failure.dart';
 
 final mapRepositoryProvider = Provider<MapRepository>((ref) {
   final api = ref.watch(apiClientProvider);
@@ -53,8 +54,8 @@ class MapRepository {
             .toList();
       }
       return [];
-    } catch (_) {
-      return [];
+    } catch (e) {
+      throw LoadFailure.from(e);
     }
   }
 

@@ -12,6 +12,12 @@ import '../../widgets/app_date_range_picker_modal.dart';
 import '../../widgets/ui/app_card.dart';
 import '../../widgets/ui/segmented_bar.dart';
 import '../../widgets/app_reload_button.dart';
+import '../../widgets/ui/app_badge.dart';
+import '../../widgets/ui/document_list.dart';
+import '../../widgets/ui/recent_highlight.dart';
+import '../../widgets/ui/scroll_away_list.dart';
+import '../../widgets/ui/list_load_failure.dart';
+import '../../core/network/load_failure.dart';
 
 const _kShortMonths = [
   'Jan',
@@ -39,7 +45,8 @@ class TrackingPenawaranScreen extends ConsumerStatefulWidget {
 }
 
 class _TrackingPenawaranScreenState
-    extends ConsumerState<TrackingPenawaranScreen> {
+    extends ConsumerState<TrackingPenawaranScreen>
+    with ListLoadFailure {
   late final TextEditingController _searchController;
 
   DateTime _startDate = DateTime(DateTime.now().year, DateTime.now().month, 1);
@@ -180,37 +187,61 @@ class _TrackingPenawaranScreenState
     return '-';
   }
 
-  Future<void> _fetchData([String? query]) async {
-    setState(() => _isLoading = true);
+  /// Kartu yang terakhir dibuka atau ditutup, untuk ditandai pada daftar.
+  String? _lastViewed;
+
+  /// Menandai permintaan terbaru agar balasan lama yang telat tidak menimpa.
+  int _fetchSeq = 0;
+
+  /// [silent] memuat ulang tanpa spinner, sehingga posisi gulir bertahan.
+  Future<void> _fetchData({String? query, bool silent = false}) async {
+    if (!mounted) return;
+    final seq = ++_fetchSeq;
+    final list = _items;
+    if (!silent || list.isEmpty) setState(() => _isLoading = true);
 
     final user = ref.read(authProvider).user;
     final isManager = user?.isManager ?? false;
 
     final repo = ref.read(trackingRepositoryProvider);
-    final results = await repo.getTrackingPenawaranList(
-      startDate: _formatYmd(_startDate),
-      endDate: _formatYmd(_endDate),
-      search: query ?? _searchController.text.trim(),
-      sales: isManager && _selectedSales.isNotEmpty
-          ? _selectedSales
-          : (!isManager ? user?.nama : null),
-    );
+    try {
+      final results = await repo.getTrackingPenawaranList(
+        startDate: _formatYmd(_startDate),
+        endDate: _formatYmd(_endDate),
+        search: query ?? _searchController.text.trim(),
+        sales: isManager && _selectedSales.isNotEmpty
+            ? _selectedSales
+            : (!isManager ? user?.nama : null),
+      );
 
-    if (mounted) {
-      setState(() {
-        _items = results;
-        if (_salesList.isEmpty && isManager) {
-          final fromData =
-              results
-                  .map((e) => e.sales.trim())
-                  .where((n) => n.isNotEmpty)
-                  .toSet()
-                  .toList()
-                ..sort();
-          if (fromData.isNotEmpty) _salesList = fromData;
-        }
-        _isLoading = false;
-      });
+      if (mounted && seq == _fetchSeq) {
+        setState(() {
+          _items = results;
+          if (_salesList.isEmpty && isManager) {
+            final fromData =
+                results
+                    .map((e) => e.sales.trim())
+                    .where((n) => n.isNotEmpty)
+                    .toSet()
+                    .toList()
+                  ..sort();
+            if (fromData.isNotEmpty) _salesList = fromData;
+          }
+          _isLoading = false;
+          loadError = null;
+        });
+      }
+    } catch (e) {
+      if (!mounted || seq != _fetchSeq) return;
+      showLoadFailure(
+        e,
+        // Spinner masih tampil berarti belum ada data sah untuk filter ini.
+        keepData: silent && !_isLoading,
+        clear: () {
+          _items = [];
+          _isLoading = false;
+        },
+      );
     }
   }
 
@@ -222,7 +253,19 @@ class _TrackingPenawaranScreenState
     setState(() => _loadingDetailPenawaran.add(noPenawaran));
 
     final repo = ref.read(trackingRepositoryProvider);
-    final details = await repo.getTrackingPenawaranDetail(noPenawaran);
+    final List<TrackingMapDetailItem> details;
+    try {
+      details = await repo.getTrackingPenawaranDetail(noPenawaran);
+    } catch (e) {
+      if (!mounted) return;
+      // Tidak disimpan di cache, dan kartu ditutup agar bisa dicoba lagi.
+      setState(() {
+        _loadingDetailPenawaran.remove(noPenawaran);
+        if (_openedNoPenawaran == noPenawaran) _openedNoPenawaran = null;
+      });
+      AppToast.error(context, LoadFailure.from(e).message);
+      return;
+    }
 
     if (mounted) {
       setState(() {
@@ -313,6 +356,9 @@ class _TrackingPenawaranScreenState
                               decoration: const InputDecoration(
                                 hintText: 'Cari sales...',
                                 border: InputBorder.none,
+                                filled: false,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
                                 isDense: true,
                                 contentPadding: EdgeInsets.zero,
                               ),
@@ -437,93 +483,93 @@ class _TrackingPenawaranScreenState
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final isDesktop = ResponsiveHelper.isDesktop(context);
-            final isTablet = ResponsiveHelper.isTablet(context);
-            final horizontalPadding = ResponsiveHelper.horizontalPadding(context);
+            final horizontalPadding = ResponsiveHelper.horizontalPadding(
+              context,
+            );
             final maxContainerWidth = ResponsiveHelper.contentWidth(context);
 
             return Center(
               child: ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: maxContainerWidth),
-                child: Column(
-                  children: [
-                    // 1. TOP HEADER (Persis React Native)
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        horizontalPadding,
-                        12,
-                        horizontalPadding,
-                        0,
-                      ),
-                      child: Row(
-                        children: [
-                          GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () {
-                              if (context.canPop()) {
-                                context.pop();
-                              } else {
-                                context.go('/home');
-                              }
-                            },
-                            child: Container(
-                              width: 42,
-                              height: 42,
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: const Color.fromRGBO(15, 23, 42, 0.08),
-                                ),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Color.fromRGBO(15, 23, 42, 0.03),
-                                    blurRadius: 6,
-                                    offset: Offset(0, 2),
-                                  ),
-                                ],
+                child: ScrollAwayList(
+                  // 1. TOP HEADER (Persis React Native)
+                  pinned: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontalPadding,
+                      12,
+                      horizontalPadding,
+                      0,
+                    ),
+                    child: Row(
+                      children: [
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            if (context.canPop()) {
+                              context.pop();
+                            } else {
+                              context.go('/home');
+                            }
+                          },
+                          child: Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: const Color.fromRGBO(15, 23, 42, 0.08),
                               ),
-                              alignment: Alignment.center,
-                              child: const Icon(
-                                Icons.chevron_left_rounded,
-                                size: 26,
-                                color: Color(0xFF4F46E5),
-                              ),
-                            ),
-                          ),
-                          Expanded(
-                            child: Column(
-                              children: [
-                                const Text(
-                                  'Tracking Penawaran',
-                                  style: TextStyle(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w900,
-                                    color: Color(0xFF0F172A),
-                                    letterSpacing: -0.3,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Pelacakan konversi penawaran ke MAP',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFF64748B),
-                                  ),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color.fromRGBO(15, 23, 42, 0.03),
+                                  blurRadius: 6,
+                                  offset: Offset(0, 2),
                                 ),
                               ],
                             ),
+                            alignment: Alignment.center,
+                            child: const Icon(
+                              Icons.chevron_left_rounded,
+                              size: 26,
+                              color: Color(0xFF4F46E5),
+                            ),
                           ),
-                          AppReloadButton(
-                            onTap: () => _fetchData(),
-                            isLoading: _isLoading,
-                            tooltip: 'Segarkan data',
+                        ),
+                        Expanded(
+                          child: Column(
+                            children: [
+                              const Text(
+                                'Tracking Penawaran',
+                                style: TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF0F172A),
+                                  letterSpacing: -0.3,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Pelacakan konversi penawaran ke MAP',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
+                        ),
+                        AppReloadButton(
+                          onTap: () => _fetchData(),
+                          isLoading: _isLoading,
+                          tooltip: 'Segarkan data',
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 14),
+                  ),
+                  header: [
+                    const SizedBox(height: 4),
 
                     // 2. SEARCH & FILTER CARD (Sesuai RN filterCard)
                     Padding(
@@ -614,12 +660,7 @@ class _TrackingPenawaranScreenState
                                 color: const Color(0xFFF1F5F9),
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
-                                  color: const Color.fromRGBO(
-                                    15,
-                                    23,
-                                    42,
-                                    0.06,
-                                  ),
+                                  color: const Color.fromRGBO(15, 23, 42, 0.06),
                                 ),
                               ),
                               padding: const EdgeInsets.symmetric(
@@ -652,11 +693,14 @@ class _TrackingPenawaranScreenState
                                           fontWeight: FontWeight.w500,
                                         ),
                                         border: InputBorder.none,
+                                        filled: false,
+                                        enabledBorder: InputBorder.none,
+                                        focusedBorder: InputBorder.none,
                                         isDense: true,
                                         contentPadding: EdgeInsets.zero,
                                       ),
                                       onChanged: (_) => setState(() {}),
-                                      onSubmitted: (q) => _fetchData(q),
+                                      onSubmitted: (q) => _fetchData(query: q),
                                     ),
                                   ),
                                   if (_searchController.text.isNotEmpty)
@@ -664,7 +708,7 @@ class _TrackingPenawaranScreenState
                                       behavior: HitTestBehavior.opaque,
                                       onTap: () {
                                         _searchController.clear();
-                                        _fetchData('');
+                                        _fetchData(query: '');
                                       },
                                       child: const Icon(
                                         Icons.close_rounded,
@@ -796,101 +840,107 @@ class _TrackingPenawaranScreenState
                               scrollDirection: Axis.horizontal,
                               child: Row(
                                 children: _statusFilters.map((st) {
-                                final isSelected = _selectedStatus == st;
-                                String countLabel = '';
-                                if (st == 'OPEN') countLabel = ' ($openCount)';
-                                if (st == 'PARSIAL') {
-                                  countLabel = ' ($parsialCount)';
-                                }
-                                if (st == 'CLOSE') {
-                                  countLabel = ' ($closeCount)';
-                                }
+                                  final isSelected = _selectedStatus == st;
+                                  String countLabel = '';
+                                  if (st == 'OPEN') {
+                                    countLabel = ' ($openCount)';
+                                  }
+                                  if (st == 'PARSIAL') {
+                                    countLabel = ' ($parsialCount)';
+                                  }
+                                  if (st == 'CLOSE') {
+                                    countLabel = ' ($closeCount)';
+                                  }
 
-                                Color baseColor = const Color(0xFF4F46E5);
-                                Color unselectedBg = const Color(0xFFEEF2FF);
-                                Color unselectedBorder = const Color(
-                                  0xFFC7D2FE,
-                                );
-                                Color unselectedText = const Color(0xFF4338CA);
+                                  Color baseColor = const Color(0xFF4F46E5);
+                                  Color unselectedBg = const Color(0xFFEEF2FF);
+                                  Color unselectedBorder = const Color(
+                                    0xFFC7D2FE,
+                                  );
+                                  Color unselectedText = const Color(
+                                    0xFF4338CA,
+                                  );
 
-                                if (st == 'OPEN') {
-                                  baseColor = const Color(0xFFEF4444);
-                                  unselectedBg = const Color(0xFFFEF2F2);
-                                  unselectedBorder = const Color(0xFFFECACA);
-                                  unselectedText = const Color(0xFFDC2626);
-                                } else if (st == 'PARSIAL') {
-                                  baseColor = const Color(0xFF3B82F6);
-                                  unselectedBg = const Color(0xFFEFF6FF);
-                                  unselectedBorder = const Color(0xFFBFDBFE);
-                                  unselectedText = const Color(0xFF1D4ED8);
-                                } else if (st == 'CLOSE') {
-                                  baseColor = const Color(0xFF10B981);
-                                  unselectedBg = const Color(0xFFECFDF5);
-                                  unselectedBorder = const Color(0xFFA7F3D0);
-                                  unselectedText = const Color(0xFF059669);
-                                }
+                                  if (st == 'OPEN') {
+                                    baseColor = const Color(0xFFEF4444);
+                                    unselectedBg = const Color(0xFFFEF2F2);
+                                    unselectedBorder = const Color(0xFFFECACA);
+                                    unselectedText = const Color(0xFFDC2626);
+                                  } else if (st == 'PARSIAL') {
+                                    baseColor = const Color(0xFF3B82F6);
+                                    unselectedBg = const Color(0xFFEFF6FF);
+                                    unselectedBorder = const Color(0xFFBFDBFE);
+                                    unselectedText = const Color(0xFF1D4ED8);
+                                  } else if (st == 'CLOSE') {
+                                    baseColor = const Color(0xFF10B981);
+                                    unselectedBg = const Color(0xFFECFDF5);
+                                    unselectedBorder = const Color(0xFFA7F3D0);
+                                    unselectedText = const Color(0xFF059669);
+                                  }
 
-                                return Padding(
-                                  padding: const EdgeInsets.only(right: 8.0),
-                                  child: GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: () =>
-                                        setState(() => _selectedStatus = st),
-                                    child: AnimatedContainer(
-                                      duration: const Duration(
-                                        milliseconds: 180,
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 7,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: isSelected
-                                            ? baseColor
-                                            : unselectedBg,
-                                        borderRadius: BorderRadius.circular(10),
-                                        border: Border.all(
+                                  return Padding(
+                                    padding: const EdgeInsets.only(right: 8.0),
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: () =>
+                                          setState(() => _selectedStatus = st),
+                                      child: AnimatedContainer(
+                                        duration: const Duration(
+                                          milliseconds: 180,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 7,
+                                        ),
+                                        decoration: BoxDecoration(
                                           color: isSelected
                                               ? baseColor
-                                              : unselectedBorder,
-                                          width: isSelected ? 1.4 : 1.0,
+                                              : unselectedBg,
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                          border: Border.all(
+                                            color: isSelected
+                                                ? baseColor
+                                                : unselectedBorder,
+                                            width: isSelected ? 1.4 : 1.0,
+                                          ),
                                         ),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          if (st != 'ALL') ...[
-                                            Container(
-                                              width: 7,
-                                              height: 7,
-                                              decoration: BoxDecoration(
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            if (st != 'ALL') ...[
+                                              Container(
+                                                width: 7,
+                                                height: 7,
+                                                decoration: BoxDecoration(
+                                                  color: isSelected
+                                                      ? Colors.white
+                                                      : baseColor,
+                                                  shape: BoxShape.circle,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 5),
+                                            ],
+                                            Text(
+                                              '$st$countLabel',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w800,
                                                 color: isSelected
                                                     ? Colors.white
-                                                    : baseColor,
-                                                shape: BoxShape.circle,
+                                                    : unselectedText,
                                               ),
                                             ),
-                                            const SizedBox(width: 5),
                                           ],
-                                          Text(
-                                            '$st$countLabel',
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w800,
-                                              color: isSelected
-                                                  ? Colors.white
-                                                  : unselectedText,
-                                            ),
-                                          ),
-                                        ],
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                );
-                              }).toList(),
+                                  );
+                                }).toList(),
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 10),
+                            const SizedBox(height: 10),
 
                             // Segmented Bar Progress Distribution
                             SegmentedBar(segments: trackingSegments, height: 6),
@@ -899,76 +949,18 @@ class _TrackingPenawaranScreenState
                       ),
                     ),
                     const SizedBox(height: 10),
-
-                    // 3. DAFTAR KARTU ACCORDION TRACKING PENAWARAN
-                    Expanded(
-                      child: _isLoading
-                          ? const Center(
-                              child: CircularProgressIndicator(
-                                color: Color(0xFF4F46E5),
-                              ),
-                            )
-                          : filteredItems.isEmpty
-                          ? const Center(
-                              child: Text(
-                                'Tidak ada data penawaran pada periode ini.',
-                                style: TextStyle(
-                                  color: Color(0xFF64748B),
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            )
-                          : RefreshIndicator(
-                              color: const Color(0xFF4F46E5),
-                              onRefresh: () => _fetchData(),
-                              child: isDesktop || isTablet
-                                  ? _buildAdaptiveGrid(
-                                      items: filteredItems,
-                                      horizontalPadding: horizontalPadding,
-                                    )
-                                  : ListView.separated(
-                                      padding: EdgeInsets.symmetric(
-                                        horizontal: horizontalPadding,
-                                        vertical: 6,
-                                      ),
-                                      itemCount: filteredItems.length,
-                                      separatorBuilder: (_, _) =>
-                                          const SizedBox(height: 12),
-                                      itemBuilder: (context, index) {
-                                        final item = filteredItems[index];
-                                        final isOpened =
-                                            _openedNoPenawaran ==
-                                            item.noPenawaran;
-
-                                        return _TrackingPenawaranRowCard(
-                                          item: item,
-                                          isOpened: isOpened,
-                                          mapDetails:
-                                              _detailMapByPenawaran[item
-                                                  .noPenawaran],
-                                          isLoadingDetail:
-                                              _loadingDetailPenawaran.contains(
-                                                item.noPenawaran,
-                                              ),
-                                          onToggle: () {
-                                            setState(() {
-                                              if (isOpened) {
-                                                _openedNoPenawaran = null;
-                                              } else {
-                                                _openedNoPenawaran =
-                                                    item.noPenawaran;
-                                                _loadMapDetails(
-                                                  item.noPenawaran,
-                                                );
-                                              }
-                                            });
-                                          },
-                                        );
-                                      },
-                                    ),
-                            ),
-                    ),
                   ],
+                  isLoading: _isLoading,
+                  error: loadError,
+                  isEmpty: filteredItems.isEmpty,
+                  emptyText: 'Tidak ada data penawaran pada periode ini.',
+                  sliver: ResponsiveColumnsSliver(
+                    itemCount: filteredItems.length,
+                    horizontalPadding: horizontalPadding,
+                    itemBuilder: (context, index) =>
+                        _buildCard(filteredItems[index], index),
+                  ),
+                  onRefresh: () => _fetchData(silent: true),
                 ),
               ),
             );
@@ -978,53 +970,27 @@ class _TrackingPenawaranScreenState
     );
   }
 
-  Widget _buildAdaptiveGrid({
-    required List<TrackingPenawaranListItem> items,
-    required double horizontalPadding,
-  }) {
-    final col1 = <Widget>[];
-    final col2 = <Widget>[];
+  Widget _buildCard(TrackingPenawaranListItem item, int index) {
+    final isOpened = _openedNoPenawaran == item.noPenawaran;
 
-    for (int i = 0; i < items.length; i++) {
-      final item = items[i];
-      final isOpened = _openedNoPenawaran == item.noPenawaran;
-
-      final cardWidget = Padding(
-        padding: const EdgeInsets.only(bottom: 14),
-        child: _TrackingPenawaranRowCard(
-          item: item,
-          isOpened: isOpened,
-          mapDetails: _detailMapByPenawaran[item.noPenawaran],
-          isLoadingDetail: _loadingDetailPenawaran.contains(item.noPenawaran),
-          onToggle: () {
-            setState(() {
-              if (isOpened) {
-                _openedNoPenawaran = null;
-              } else {
-                _openedNoPenawaran = item.noPenawaran;
-                _loadMapDetails(item.noPenawaran);
-              }
-            });
-          },
-        ),
-      );
-
-      if (i % 2 == 0) {
-        col1.add(cardWidget);
-      } else {
-        col2.add(cardWidget);
-      }
-    }
-
-    return SingleChildScrollView(
-      padding: EdgeInsets.symmetric(horizontal: horizontalPadding, vertical: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(child: Column(children: col1)),
-          const SizedBox(width: 14),
-          Expanded(child: Column(children: col2)),
-        ],
+    return RecentHighlight(
+      active: _lastViewed == item.noPenawaran,
+      child: _TrackingPenawaranRowCard(
+        item: item,
+        isOpened: isOpened,
+        mapDetails: _detailMapByPenawaran[item.noPenawaran],
+        isLoadingDetail: _loadingDetailPenawaran.contains(item.noPenawaran),
+        onToggle: () {
+          setState(() {
+            _lastViewed = item.noPenawaran;
+            if (isOpened) {
+              _openedNoPenawaran = null;
+            } else {
+              _openedNoPenawaran = item.noPenawaran;
+              _loadMapDetails(item.noPenawaran);
+            }
+          });
+        },
       ),
     );
   }
@@ -1052,13 +1018,11 @@ class _TrackingPenawaranRowCard extends StatelessWidget {
     final isClose = status == 'CLOSE';
     final isParsial = status == 'PARSIAL';
 
-    Color badgeBg;
     Color badgeBorder;
     Color badgeText;
     String badgeLabel;
 
     if (isClose) {
-      badgeBg = const Color(0xFFDCFCE7);
       badgeBorder = const Color(0xFF86EFAC);
       badgeText = const Color(0xFF047857);
       badgeLabel = 'CLOSE';
@@ -1066,12 +1030,10 @@ class _TrackingPenawaranRowCard extends StatelessWidget {
       final pct = item.totalItem > 0
           ? ((item.totalItemMap / item.totalItem) * 100).round()
           : 0;
-      badgeBg = const Color(0xFFDBEAFE);
       badgeBorder = const Color(0xFF93C5FD);
       badgeText = const Color(0xFF1D4ED8);
       badgeLabel = 'PARSIAL ($pct%)';
     } else {
-      badgeBg = const Color(0xFFFEE2E2);
       badgeBorder = const Color(0xFFFCA5A5);
       badgeText = const Color(0xFFB91C1C);
       badgeLabel = 'OPEN';
@@ -1098,6 +1060,7 @@ class _TrackingPenawaranRowCard extends StatelessWidget {
     final docLabel = _TrackingPenawaranScreenState.getDocTypeLabel(item.noMap);
 
     return AppCard(
+      padding: const EdgeInsets.all(14),
       onTap: onToggle,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1120,22 +1083,7 @@ class _TrackingPenawaranRowCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: badgeBg,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: badgeBorder),
-                ),
-                child: Text(
-                  badgeLabel,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: badgeText,
-                  ),
-                ),
-              ),
+              AppBadge(label: badgeLabel, customColor: badgeText),
             ],
           ),
           const SizedBox(height: 6),
@@ -1168,12 +1116,16 @@ class _TrackingPenawaranRowCard extends StatelessWidget {
           // Sales & Tanggal
           Row(
             children: [
-              Text(
-                'Sales: ${item.sales.isNotEmpty ? item.sales : '-'}',
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  color: Color(0xFF64748B),
-                  fontWeight: FontWeight.w600,
+              Flexible(
+                child: Text(
+                  'Sales: ${item.sales.isNotEmpty ? item.sales : '-'}',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: Color(0xFF64748B),
+                    fontWeight: FontWeight.w600,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
               const SizedBox(width: 6),

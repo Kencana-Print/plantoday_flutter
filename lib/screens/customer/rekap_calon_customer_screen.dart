@@ -8,6 +8,12 @@ import '../../core/utils/app_toast.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../models/customer_model.dart';
 import '../../repositories/customer_repository.dart';
+import '../../widgets/app_reload_button.dart';
+import '../../widgets/ui/app_card.dart';
+import '../../widgets/ui/document_list.dart';
+import '../../widgets/ui/list_load_failure.dart';
+import '../../widgets/ui/recent_highlight.dart';
+import '../../widgets/ui/scroll_away_list.dart';
 
 class RekapCalonCustomerScreen extends ConsumerStatefulWidget {
   const RekapCalonCustomerScreen({super.key});
@@ -18,7 +24,14 @@ class RekapCalonCustomerScreen extends ConsumerStatefulWidget {
 }
 
 class _RekapCalonCustomerScreenState
-    extends ConsumerState<RekapCalonCustomerScreen> {
+    extends ConsumerState<RekapCalonCustomerScreen>
+    with ListLoadFailure {
+  /// Menandai permintaan terbaru agar balasan lama yang telat tidak menimpa.
+  int _fetchSeq = 0;
+
+  /// Customer yang terakhir dibuka.
+  String? _lastViewed;
+
   final _searchController = TextEditingController();
   List<CustomerModel> _customers = [];
   bool _isLoading = false;
@@ -41,24 +54,39 @@ class _RekapCalonCustomerScreenState
   void _onSearchChanged(String query) {
     _debounceTimer?.cancel();
     _debounceTimer = Timer(const Duration(milliseconds: 350), () {
-      _fetchCustomers(query);
+      _fetchCustomers(query: query);
     });
   }
 
-  Future<void> _fetchCustomers([String? query]) async {
-    setState(() => _isLoading = true);
+  Future<void> _fetchCustomers({String? query, bool silent = false}) async {
+    if (!mounted) return;
+    final seq = ++_fetchSeq;
+    if (!silent || _customers.isEmpty) setState(() => _isLoading = true);
     final repo = ref.read(customerRepositoryProvider);
     final q = query?.trim() ?? _searchController.text.trim();
 
-    final results = q.isNotEmpty
-        ? await repo.searchCustomer(q)
-        : await repo.getRekapCalonCustomer();
+    try {
+      final results = q.isNotEmpty
+          ? await repo.searchCustomer(q)
+          : await repo.getRekapCalonCustomer();
 
-    if (mounted) {
-      setState(() {
-        _customers = results;
-        _isLoading = false;
-      });
+      if (mounted && seq == _fetchSeq) {
+        setState(() {
+          _customers = results;
+          _isLoading = false;
+          loadError = null;
+        });
+      }
+    } catch (e) {
+      if (!mounted || seq != _fetchSeq) return;
+      showLoadFailure(
+        e,
+        keepData: silent && !_isLoading,
+        clear: () {
+          _customers = [];
+          _isLoading = false;
+        },
+      );
     }
   }
 
@@ -260,7 +288,9 @@ class _RekapCalonCustomerScreenState
                     '/customer/edit',
                     extra: customer,
                   );
-                  if (refresh != null && refresh != false) _fetchCustomers();
+                  if (refresh != null && refresh != false) {
+                    _fetchCustomers(silent: true);
+                  }
                 },
               ),
               if (customer.telp.isNotEmpty) ...[
@@ -328,109 +358,23 @@ class _RekapCalonCustomerScreenState
           maxWidth: ResponsiveHelper.contentWidth(context),
           child: Column(
             children: [
-              // 1. TOP HEADER PERSIS SCREENSHOT IMAGE 1
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                child: Row(
-                  children: [
-                    // Tombol Back Kiri
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () {
-                        if (context.canPop()) {
-                          context.pop();
-                        } else {
-                          context.go('/');
-                        }
-                      },
-                      child: Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: const Color.fromRGBO(15, 23, 42, 0.08),
-                          ),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color.fromRGBO(15, 23, 42, 0.03),
-                              blurRadius: 6,
-                              offset: Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        alignment: Alignment.center,
-                        child: const Icon(
-                          Icons.chevron_left_rounded,
-                          size: 26,
-                          color: Color(0xFF4F46E5),
-                        ),
-                      ),
-                    ),
-
-                    // Judul & Subjudul Tengah
-                    Expanded(
-                      child: Column(
-                        children: const [
-                          Text(
-                            'Customer',
-                            style: TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.w900,
-                              color: Color(0xFF0F172A),
-                              letterSpacing: -0.3,
-                            ),
-                          ),
-                          SizedBox(height: 2),
-                          Text(
-                            'Rekap daftar customer',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF64748B),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    // Tombol Aksi Kanan: Kirim WA + Reload
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
+              Expanded(
+                child: ScrollAwayList(
+                  // 1. TOP HEADER PERSIS SCREENSHOT IMAGE 1
+                  pinned: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: Row(
                       children: [
-                        Tooltip(
-                          message: 'Kirim Rekap WA',
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: _showRekapWaModal,
-                            child: Container(
-                              width: 42,
-                              height: 42,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF22C55E),
-                                borderRadius: BorderRadius.circular(14),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Color.fromRGBO(34, 197, 94, 0.25),
-                                    blurRadius: 8,
-                                    offset: Offset(0, 2),
-                                  ),
-                                ],
-                              ),
-                              alignment: Alignment.center,
-                              child: const Icon(
-                                Icons.call_outlined,
-                                size: 20,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
+                        // Tombol Back Kiri
                         GestureDetector(
                           behavior: HitTestBehavior.opaque,
-                          onTap: _fetchCustomers,
+                          onTap: () {
+                            if (context.canPop()) {
+                              context.pop();
+                            } else {
+                              context.go('/');
+                            }
+                          },
                           child: Container(
                             width: 42,
                             height: 42,
@@ -449,152 +393,196 @@ class _RekapCalonCustomerScreenState
                               ],
                             ),
                             alignment: Alignment.center,
-                            child: _isLoading
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Color(0xFF4F46E5),
-                                    ),
-                                  )
-                                : const Icon(
-                                    Icons.refresh_rounded,
-                                    size: 20,
-                                    color: Color(0xFF4F46E5),
-                                  ),
+                            child: const Icon(
+                              Icons.chevron_left_rounded,
+                              size: 26,
+                              color: Color(0xFF4F46E5),
+                            ),
                           ),
+                        ),
+
+                        // Judul & Subjudul Tengah
+                        Expanded(
+                          child: Column(
+                            children: const [
+                              Text(
+                                'Customer',
+                                style: TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF0F172A),
+                                  letterSpacing: -0.3,
+                                ),
+                              ),
+                              SizedBox(height: 2),
+                              Text(
+                                'Rekap daftar customer',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        // Tombol Aksi Kanan: Kirim WA + Reload
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Tooltip(
+                              message: 'Kirim Rekap WA',
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: _showRekapWaModal,
+                                child: Container(
+                                  width: 42,
+                                  height: 42,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF22C55E),
+                                    borderRadius: BorderRadius.circular(14),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Color.fromRGBO(
+                                          34,
+                                          197,
+                                          94,
+                                          0.25,
+                                        ),
+                                        blurRadius: 8,
+                                        offset: Offset(0, 2),
+                                      ),
+                                    ],
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: const Icon(
+                                    Icons.call_outlined,
+                                    size: 20,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            AppReloadButton(
+                              onTap: _fetchCustomers,
+                              isLoading: _isLoading,
+                              tooltip: 'Segarkan data',
+                            ),
+                          ],
                         ),
                       ],
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // 2. SEARCH BAR PERSIS SCREENSHOT IMAGE 1
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Container(
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: const Color.fromRGBO(15, 23, 42, 0.06),
-                    ),
                   ),
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  alignment: Alignment.center,
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.search_rounded,
-                        size: 20,
-                        color: Color(0xFF64748B),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: _searchController,
-                          onChanged: _onSearchChanged,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF0F172A),
+                  header: [
+                    const SizedBox(height: 4),
+                    // 2. SEARCH BAR PERSIS SCREENSHOT IMAGE 1
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Container(
+                        height: 48,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: const Color.fromRGBO(15, 23, 42, 0.06),
                           ),
-                          decoration: const InputDecoration(
-                            hintText: 'Cari nama customer...',
-                            hintStyle: TextStyle(
+                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        alignment: Alignment.center,
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.search_rounded,
+                              size: 20,
                               color: Color(0xFF64748B),
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
                             ),
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            isDense: true,
-                            contentPadding: EdgeInsets.zero,
-                          ),
-                          onSubmitted: (q) => _fetchCustomers(q),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextField(
+                                controller: _searchController,
+                                onChanged: _onSearchChanged,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF0F172A),
+                                ),
+                                decoration: const InputDecoration(
+                                  hintText: 'Cari nama customer...',
+                                  hintStyle: TextStyle(
+                                    color: Color(0xFF64748B),
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                  border: InputBorder.none,
+                                  filled: false,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  isDense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                ),
+                                onSubmitted: (q) => _fetchCustomers(query: q),
+                              ),
+                            ),
+                            if (_searchController.text.isNotEmpty)
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () {
+                                  _searchController.clear();
+                                  _fetchCustomers();
+                                },
+                                child: const Icon(
+                                  Icons.close_rounded,
+                                  size: 18,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
-                      if (_searchController.text.isNotEmpty)
-                        GestureDetector(
-                          behavior: HitTestBehavior.opaque,
+                    ),
+                    const SizedBox(height: 12),
+                    // 3. TEKS HITUNGAN DATA CENTERED
+                    Text(
+                      _isLoading
+                          ? 'Memuat data...'
+                          : 'Menampilkan: ${_customers.length} data',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF475569),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  isLoading: _isLoading,
+                  error: loadError,
+                  isEmpty: _customers.isEmpty,
+                  emptyText: 'Belum ada data customer.',
+                  sliver: ResponsiveCardSliver(
+                    itemCount: _customers.length,
+                    horizontalPadding: 16,
+                    itemBuilder: (context, index) {
+                      final customer = _customers[index];
+                      return RecentHighlight(
+                        active: customer.kode == _lastViewed,
+                        child: _CustomerCard(
+                          customer: customer,
                           onTap: () {
-                            _searchController.clear();
-                            _fetchCustomers();
+                            setState(() => _lastViewed = customer.kode);
+                            _showCustomerActionSheet(customer);
                           },
-                          child: const Icon(
-                            Icons.close_rounded,
-                            size: 18,
-                            color: Color(0xFF64748B),
-                          ),
+                          onWhatsApp: () => _launchWhatsApp(customer.telp),
+                          onCall: () => _launchCall(customer.telp),
                         ),
-                    ],
+                      );
+                    },
                   ),
+                  onRefresh: () => _fetchCustomers(silent: true),
                 ),
               ),
-              const SizedBox(height: 12),
-
-              // 3. TEKS HITUNGAN DATA CENTERED
-              Text(
-                _isLoading
-                    ? 'Memuat data...'
-                    : 'Menampilkan: ${_customers.length} data',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF475569),
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              // 4. DAFTAR KARTU CUSTOMER PERSIS SCREENSHOT IMAGE 1
-              Expanded(
-                child: _isLoading
-                    ? const Center(
-                        child: CircularProgressIndicator(
-                          color: Color(0xFF4F46E5),
-                        ),
-                      )
-                    : _customers.isEmpty
-                    ? const Center(
-                        child: Text(
-                          'Belum ada data customer.',
-                          style: TextStyle(
-                            color: Color(0xFF64748B),
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      )
-                    : RefreshIndicator(
-                        color: const Color(0xFF4F46E5),
-                        onRefresh: () =>
-                            _fetchCustomers(_searchController.text),
-                        child: ListView.separated(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 6,
-                          ),
-                          itemCount: _customers.length,
-                          separatorBuilder: (ctx, i) =>
-                              const SizedBox(height: 12),
-                          itemBuilder: (context, index) {
-                            final customer = _customers[index];
-                            return _CustomerCard(
-                              customer: customer,
-                              onTap: () => _showCustomerActionSheet(customer),
-                              onWhatsApp: () => _launchWhatsApp(customer.telp),
-                              onCall: () => _launchCall(customer.telp),
-                            );
-                          },
-                        ),
-                      ),
-              ),
-
               // 5. BOTTOM FIXED ACTION BAR
               Container(
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
@@ -621,7 +609,7 @@ class _RekapCalonCustomerScreenState
                         '/customer/tambah',
                       );
                       if (refresh != null && refresh != false) {
-                        _fetchCustomers();
+                        _fetchCustomers(silent: true);
                       }
                     },
                     child: const Text(
@@ -658,73 +646,81 @@ class _CustomerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    return AppCard(
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: const Color.fromRGBO(15, 23, 42, 0.08),
-            width: 1,
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Baris 1: Nama Customer (Extra Bold Navy)
+          Text(
+            customer.nama,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w900,
+              color: Color(0xFF0F172A),
+              letterSpacing: -0.3,
+            ),
           ),
-          boxShadow: const [
-            BoxShadow(
-              color: Color.fromRGBO(15, 23, 42, 0.04),
-              blurRadius: 12,
-              offset: Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Baris 1: Nama Customer (Extra Bold Navy)
-            Text(
-              customer.nama,
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w900,
-                color: Color(0xFF0F172A),
-                letterSpacing: -0.3,
-              ),
-            ),
-            const SizedBox(height: 6),
+          const SizedBox(height: 6),
 
-            // Baris 2: Pin Lokasi + Alamat Kota
-            Row(
-              children: [
-                const Icon(
-                  Icons.place_rounded,
-                  size: 15,
-                  color: Color(0xFF00B4D8),
+          // Baris 2: Pin Lokasi + Alamat Kota
+          Row(
+            children: [
+              const Icon(
+                Icons.place_rounded,
+                size: 15,
+                color: Color(0xFF00B4D8),
+              ),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  '${customer.kota.isNotEmpty ? "${customer.kota} • " : ""}${customer.alamat}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF475569),
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(width: 5),
-                Expanded(
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Baris 3: Pill Badges (CP: XXX & Telp: XXX)
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              if (customer.cp.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: const Color.fromRGBO(15, 23, 42, 0.06),
+                    ),
+                  ),
                   child: Text(
-                    '${customer.kota.isNotEmpty ? "${customer.kota} • " : ""}${customer.alamat}',
+                    'CP: ${customer.cp}',
                     style: const TextStyle(
                       fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF475569),
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF0F172A),
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 12),
-
-            // Baris 3: Pill Badges (CP: XXX & Telp: XXX)
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                if (customer.cp.isNotEmpty)
-                  Container(
+              if (customer.telp.isNotEmpty)
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onWhatsApp,
+                  child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
                       vertical: 6,
@@ -737,7 +733,7 @@ class _CustomerCard extends StatelessWidget {
                       ),
                     ),
                     child: Text(
-                      'CP: ${customer.cp}',
+                      'Telp: ${customer.telp}',
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
@@ -745,36 +741,10 @@ class _CustomerCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                if (customer.telp.isNotEmpty)
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: onWhatsApp,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF1F5F9),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: const Color.fromRGBO(15, 23, 42, 0.06),
-                        ),
-                      ),
-                      child: Text(
-                        'Telp: ${customer.telp}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFF0F172A),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ],
-        ),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }

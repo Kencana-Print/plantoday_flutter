@@ -39,6 +39,8 @@ class _CustomerPickerSheetState extends ConsumerState<_CustomerPickerSheet> {
   int _total = 0;
   bool _hasNext = false;
   Timer? _debounceTimer;
+  bool _failed = false;
+  int _fetchSeq = 0;
 
   @override
   void initState() {
@@ -61,39 +63,50 @@ class _CustomerPickerSheetState extends ConsumerState<_CustomerPickerSheet> {
   }
 
   Future<void> _fetchCustomers({String? query, int page = 1}) async {
-    setState(() => _isLoading = true);
+    final seq = ++_fetchSeq;
+    setState(() {
+      _isLoading = true;
+      _failed = false;
+    });
     final q = query?.trim() ?? _searchController.text.trim();
 
-    if (widget.useErpLookup) {
-      final lookupRepo = ref.read(lookupRepositoryProvider);
-      final res = await lookupRepo.searchCustomerPaged(
-        search: q,
-        page: page,
-        limit: _pageLimit,
-      );
-      if (mounted) {
-        setState(() {
-          _customers = res.items;
-          _page = res.page;
-          _total = res.total;
-          _hasNext = res.hasNext;
-          _isLoading = false;
-        });
+    try {
+      List<CustomerModel> results;
+      int total;
+      var current = page;
+      var hasNext = false;
+      if (widget.useErpLookup) {
+        final res = await ref
+            .read(lookupRepositoryProvider)
+            .searchCustomerPaged(search: q, page: page, limit: _pageLimit);
+        results = res.items;
+        total = res.total;
+        current = res.page;
+        hasNext = res.hasNext;
+      } else {
+        final repo = ref.read(customerRepositoryProvider);
+        results = q.isNotEmpty
+            ? await repo.searchCustomer(q)
+            : await repo.getRekapCalonCustomer();
+        total = results.length;
+        hasNext = (page * _pageLimit) < results.length;
       }
-      return;
-    }
-
-    final repo = ref.read(customerRepositoryProvider);
-    final results = q.isNotEmpty
-        ? await repo.searchCustomer(q)
-        : await repo.getRekapCalonCustomer();
-
-    if (mounted) {
+      if (!mounted || seq != _fetchSeq) return;
       setState(() {
         _customers = results;
+        _page = current;
+        _total = total;
+        _hasNext = hasNext;
+        _isLoading = false;
+      });
+    } catch (_) {
+      if (!mounted || seq != _fetchSeq) return;
+      setState(() {
+        _customers = [];
         _page = page;
-        _total = results.length;
-        _hasNext = (page * _pageLimit) < results.length;
+        _total = 0;
+        _hasNext = false;
+        _failed = true;
         _isLoading = false;
       });
     }
@@ -109,12 +122,12 @@ class _CustomerPickerSheetState extends ConsumerState<_CustomerPickerSheet> {
     final displayItems = widget.useErpLookup
         ? _customers
         : _customers
-            .skip((safePage - 1) * _pageLimit)
-            .take(_pageLimit)
-            .toList();
+              .skip((safePage - 1) * _pageLimit)
+              .take(_pageLimit)
+              .toList();
     final canPrev = safePage > 1 && !_isLoading;
-    final canNext = (widget.useErpLookup ? _hasNext : safePage < totalPages) &&
-        !_isLoading;
+    final canNext =
+        (widget.useErpLookup ? _hasNext : safePage < totalPages) && !_isLoading;
 
     return Container(
       decoration: const BoxDecoration(
@@ -153,8 +166,11 @@ class _CustomerPickerSheetState extends ConsumerState<_CustomerPickerSheet> {
                 ),
               ),
               IconButton(
-                icon: const Icon(Icons.close_rounded,
-                    size: 20, color: Color(0xFF64748B)),
+                icon: const Icon(
+                  Icons.close_rounded,
+                  size: 20,
+                  color: Color(0xFF64748B),
+                ),
                 onPressed: () => Navigator.pop(context),
               ),
             ],
@@ -168,9 +184,7 @@ class _CustomerPickerSheetState extends ConsumerState<_CustomerPickerSheet> {
             decoration: BoxDecoration(
               color: const Color(0xFFF1F5F9),
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: const Color.fromRGBO(15, 23, 42, 0.06),
-              ),
+              border: Border.all(color: const Color.fromRGBO(15, 23, 42, 0.06)),
             ),
             padding: const EdgeInsets.symmetric(horizontal: 14),
             alignment: Alignment.center,
@@ -199,6 +213,7 @@ class _CustomerPickerSheetState extends ConsumerState<_CustomerPickerSheet> {
                         fontWeight: FontWeight.w500,
                       ),
                       border: InputBorder.none,
+                      filled: false,
                       enabledBorder: InputBorder.none,
                       focusedBorder: InputBorder.none,
                       isDense: true,
@@ -243,111 +258,137 @@ class _CustomerPickerSheetState extends ConsumerState<_CustomerPickerSheet> {
                       ),
                     ),
                   )
+                : _failed
+                ? Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'Gagal memuat customer. Periksa koneksi Anda.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Color(0xFF64748B),
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        OutlinedButton(
+                          onPressed: () => _fetchCustomers(page: _page),
+                          child: const Text('Coba Lagi'),
+                        ),
+                      ],
+                    ),
+                  )
                 : displayItems.isEmpty
-                    ? Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
+                ? Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      children: [
+                        const Text(
+                          'Customer tidak ditemukan.',
+                          style: TextStyle(
+                            color: Color(0xFF64748B),
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            side: const BorderSide(color: Color(0xFF4F46E5)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          icon: const Icon(
+                            Icons.add,
+                            size: 16,
+                            color: Color(0xFF4F46E5),
+                          ),
+                          label: const Text(
+                            'Tambah Customer Baru',
+                            style: TextStyle(
+                              color: Color(0xFF4F46E5),
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          onPressed: () async {
+                            Navigator.pop(context);
+                            await context.push('/customer/tambah');
+                          },
+                        ),
+                      ],
+                    ),
+                  )
+                : ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: displayItems.length,
+                    separatorBuilder: (ctx, i) =>
+                        const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                    itemBuilder: (ctx, i) {
+                      final c = displayItems[i];
+                      return ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        title: Row(
                           children: [
-                            const Text(
-                              'Customer tidak ditemukan.',
-                              style: TextStyle(
-                                color: Color(0xFF64748B),
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(
-                                side: const BorderSide(color: Color(0xFF4F46E5)),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                              ),
-                              icon: const Icon(Icons.add,
-                                  size: 16, color: Color(0xFF4F46E5)),
-                              label: const Text(
-                                'Tambah Customer Baru',
-                                style: TextStyle(
-                                  color: Color(0xFF4F46E5),
+                            Flexible(
+                              child: Text(
+                                c.nama,
+                                style: const TextStyle(
                                   fontWeight: FontWeight.w800,
+                                  fontSize: 14,
+                                  color: Color(0xFF0F172A),
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (c.korporasi == 'Y') ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(
+                                    0xFF6366F1,
+                                  ).withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: const Text(
+                                  'PT',
+                                  style: TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF4F46E5),
+                                  ),
                                 ),
                               ),
-                              onPressed: () async {
-                                Navigator.pop(context);
-                                await context.push('/customer/tambah');
-                              },
-                            ),
+                            ],
                           ],
                         ),
-                      )
-                    : ListView.separated(
-                        shrinkWrap: true,
-                        itemCount: displayItems.length,
-                        separatorBuilder: (ctx, i) =>
-                            const Divider(height: 1, color: Color(0xFFF1F5F9)),
-                        itemBuilder: (ctx, i) {
-                          final c = displayItems[i];
-                          return ListTile(
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            title: Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    c.nama,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 14,
-                                      color: Color(0xFF0F172A),
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                if (c.korporasi == 'Y') ...[
-                                  const SizedBox(width: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF6366F1)
-                                          .withValues(alpha: 0.1),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: const Text(
-                                      'PT',
-                                      style: TextStyle(
-                                        fontSize: 9,
-                                        fontWeight: FontWeight.w800,
-                                        color: Color(0xFF4F46E5),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                            subtitle: Text(
-                              '${c.kota.isNotEmpty ? "${c.kota} • " : ""}${c.alamat}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: Color(0xFF64748B),
-                              ),
-                            ),
-                            trailing: const Icon(
-                              Icons.chevron_right_rounded,
-                              size: 18,
-                              color: Color(0xFF94A3B8),
-                            ),
-                            onTap: () => Navigator.pop(context, c),
-                          );
-                        },
-                      ),
+                        subtitle: Text(
+                          '${c.kota.isNotEmpty ? "${c.kota} • " : ""}${c.alamat}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF64748B),
+                          ),
+                        ),
+                        trailing: const Icon(
+                          Icons.chevron_right_rounded,
+                          size: 18,
+                          color: Color(0xFF94A3B8),
+                        ),
+                        onTap: () => Navigator.pop(context, c),
+                      );
+                    },
+                  ),
           ),
           const SizedBox(height: 8),
           const Divider(height: 1, color: Color(0xFFF1F5F9)),
@@ -356,7 +397,9 @@ class _CustomerPickerSheetState extends ConsumerState<_CustomerPickerSheet> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                _total > 0 ? 'Total: $_total data' : '${displayItems.length} data',
+                _total > 0
+                    ? 'Total: $_total data'
+                    : '${displayItems.length} data',
                 style: const TextStyle(
                   fontSize: 11,
                   color: Color(0xFF64748B),
@@ -369,11 +412,16 @@ class _CustomerPickerSheetState extends ConsumerState<_CustomerPickerSheet> {
                   IconButton(
                     visualDensity: VisualDensity.compact,
                     padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                    constraints: const BoxConstraints(
+                      minWidth: 32,
+                      minHeight: 32,
+                    ),
                     icon: Icon(
                       Icons.chevron_left_rounded,
                       size: 22,
-                      color: canPrev ? const Color(0xFF0F172A) : const Color(0xFFCBD5E1),
+                      color: canPrev
+                          ? const Color(0xFF0F172A)
+                          : const Color(0xFFCBD5E1),
                     ),
                     onPressed: canPrev
                         ? () {
@@ -388,7 +436,9 @@ class _CustomerPickerSheetState extends ConsumerState<_CustomerPickerSheet> {
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     child: Text(
-                      totalPages > 1 ? 'Hal $safePage / $totalPages' : 'Hal $safePage',
+                      totalPages > 1
+                          ? 'Hal $safePage / $totalPages'
+                          : 'Hal $safePage',
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
@@ -399,11 +449,16 @@ class _CustomerPickerSheetState extends ConsumerState<_CustomerPickerSheet> {
                   IconButton(
                     visualDensity: VisualDensity.compact,
                     padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                    constraints: const BoxConstraints(
+                      minWidth: 32,
+                      minHeight: 32,
+                    ),
                     icon: Icon(
                       Icons.chevron_right_rounded,
                       size: 22,
-                      color: canNext ? const Color(0xFF0F172A) : const Color(0xFFCBD5E1),
+                      color: canNext
+                          ? const Color(0xFF0F172A)
+                          : const Color(0xFFCBD5E1),
                     ),
                     onPressed: canNext
                         ? () {

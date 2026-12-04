@@ -1,14 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 
-enum BadgeVariant {
-  primary,
-  success,
-  warning,
-  danger,
-  outline,
-  neutral,
-}
+enum BadgeVariant { primary, success, warning, danger, outline, neutral }
 
 class AppBadge extends StatelessWidget {
   final String label;
@@ -83,13 +76,17 @@ class AppBadge extends StatelessWidget {
             Icon(icon, size: 12, color: fg),
             const SizedBox(width: 4),
           ],
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-              color: fg,
-              letterSpacing: 0.1,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: fg,
+                letterSpacing: 0.1,
+              ),
             ),
           ),
         ],

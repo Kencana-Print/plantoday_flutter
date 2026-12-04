@@ -7,6 +7,7 @@ import '../core/network/api_client.dart';
 import '../models/mutation_result.dart';
 import '../models/permintaan_harga_model.dart';
 import '../providers/auth_provider.dart';
+import '../core/network/load_failure.dart';
 
 final permintaanHargaRepositoryProvider =
     Provider<PermintaanHargaRepository>((ref) {
@@ -45,8 +46,8 @@ class PermintaanHargaRepository {
             .toList();
       }
       return [];
-    } catch (_) {
-      return [];
+    } catch (e) {
+      throw LoadFailure.from(e);
     }
   }
 
@@ -102,8 +103,8 @@ class PermintaanHargaRepository {
         return map;
       }
       return {};
-    } catch (_) {
-      return {};
+    } catch (e) {
+      throw LoadFailure.from(e);
     }
   }
 

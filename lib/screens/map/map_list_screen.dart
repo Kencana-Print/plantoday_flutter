@@ -11,7 +11,10 @@ import '../../repositories/map_repository.dart';
 import '../../widgets/app_date_range_picker_modal.dart';
 import '../../widgets/app_reload_button.dart';
 import '../../widgets/ui/app_badge.dart';
-import '../../widgets/ui/app_card.dart';
+import '../../widgets/ui/document_list.dart';
+import '../../widgets/ui/scroll_away_list.dart';
+import '../../widgets/ui/recent_highlight.dart';
+import '../../widgets/ui/list_load_failure.dart';
 
 const _kShortMonths = [
   'Jan',
@@ -35,7 +38,8 @@ class MapListScreen extends ConsumerStatefulWidget {
   ConsumerState<MapListScreen> createState() => _MapListScreenState();
 }
 
-class _MapListScreenState extends ConsumerState<MapListScreen> {
+class _MapListScreenState extends ConsumerState<MapListScreen>
+    with ListLoadFailure {
   final _searchController = TextEditingController();
 
   DateTime _startDate = DateTime(DateTime.now().year, DateTime.now().month, 1);
@@ -70,25 +74,53 @@ class _MapListScreenState extends ConsumerState<MapListScreen> {
     super.dispose();
   }
 
-  Future<void> _fetchList() async {
-    setState(() => _isLoading = true);
+  /// Nomor dokumen yang terakhir dibuka, untuk ditandai pada daftar.
+  String? _lastViewed;
+
+  void _markViewed(String nomor) {
+    if (mounted) setState(() => _lastViewed = nomor);
+  }
+
+  /// Menandai permintaan terbaru agar respons lama yang telat tidak menimpa.
+  int _fetchSeq = 0;
+
+  /// [silent] memperbarui data tanpa mengganti daftar dengan indikator muat,
+  /// sehingga posisi gulir tidak hilang.
+  Future<void> _fetchList({bool silent = false}) async {
+    if (!mounted) return;
+    final seq = ++_fetchSeq;
+    if (!silent || _items.isEmpty) setState(() => _isLoading = true);
     final repo = ref.read(mapRepositoryProvider);
 
     final startStr = DateFormat('yyyy-MM-dd').format(_startDate);
     final endStr = DateFormat('yyyy-MM-dd').format(_endDate);
 
-    final res = await repo.getBrowseList(
-      startDate: startStr,
-      endDate: endStr,
-      cabang: _selectedCabang,
-      search: _searchController.text.trim(),
-    );
+    try {
+      final res = await repo.getBrowseList(
+        startDate: startStr,
+        endDate: endStr,
+        cabang: _selectedCabang,
+        search: _searchController.text.trim(),
+      );
 
-    if (mounted) {
-      setState(() {
-        _items = res;
-        _isLoading = false;
-      });
+      if (mounted && seq == _fetchSeq) {
+        setState(() {
+          _items = res;
+          _isLoading = false;
+          loadError = null;
+        });
+      }
+    } catch (e) {
+      if (!mounted || seq != _fetchSeq) return;
+      showLoadFailure(
+        e,
+        // Spinner masih tampil berarti belum ada data sah untuk filter ini.
+        keepData: silent && !_isLoading,
+        clear: () {
+          _items = [];
+          _isLoading = false;
+        },
+      );
     }
   }
 
@@ -136,85 +168,85 @@ class _MapListScreenState extends ConsumerState<MapListScreen> {
                 constraints: BoxConstraints(
                   maxWidth: ResponsiveHelper.contentWidth(context),
                 ),
-                child: Column(
-                  children: [
-                    // 1. TOP HEADER ALA UI-STYLING
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        horizontalPadding,
-                        12,
-                        horizontalPadding,
-                        0,
-                      ),
-                      child: Row(
-                        children: [
-                          GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => context.pop(),
-                            child: Container(
-                              width: 42,
-                              height: 42,
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: const Color.fromRGBO(15, 23, 42, 0.08),
-                                ),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Color.fromRGBO(15, 23, 42, 0.03),
-                                    blurRadius: 6,
-                                    offset: Offset(0, 2),
-                                  ),
-                                ],
+                child: ScrollAwayList(
+                  // 1. TOP HEADER ALA UI-STYLING
+                  pinned: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontalPadding,
+                      12,
+                      horizontalPadding,
+                      0,
+                    ),
+                    child: Row(
+                      children: [
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => context.pop(),
+                          child: Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: const Color.fromRGBO(15, 23, 42, 0.08),
                               ),
-                              alignment: Alignment.center,
-                              child: const Icon(
-                                Icons.chevron_left_rounded,
-                                size: 26,
-                                color: Color(0xFF4F46E5),
-                              ),
-                            ),
-                          ),
-                          Expanded(
-                            child: Column(
-                              children: [
-                                const Text(
-                                  'Memo Approval (MAP)',
-                                  textAlign: TextAlign.center,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w900,
-                                    color: Color(0xFF0F172A),
-                                    letterSpacing: -0.3,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Periode ${_formatDisplayDate(_startDate)} - ${_formatDisplayDate(_endDate)}',
-                                  textAlign: TextAlign.center,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFF64748B),
-                                  ),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color.fromRGBO(15, 23, 42, 0.03),
+                                  blurRadius: 6,
+                                  offset: Offset(0, 2),
                                 ),
                               ],
                             ),
+                            alignment: Alignment.center,
+                            child: const Icon(
+                              Icons.chevron_left_rounded,
+                              size: 26,
+                              color: Color(0xFF4F46E5),
+                            ),
                           ),
-                          AppReloadButton(
-                            onTap: _fetchList,
-                            isLoading: _isLoading,
-                            tooltip: 'Segarkan data',
+                        ),
+                        Expanded(
+                          child: Column(
+                            children: [
+                              const Text(
+                                'Memo Approval (MAP)',
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF0F172A),
+                                  letterSpacing: -0.3,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Periode ${_formatDisplayDate(_startDate)} - ${_formatDisplayDate(_endDate)}',
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
+                        ),
+                        AppReloadButton(
+                          onTap: _fetchList,
+                          isLoading: _isLoading,
+                          tooltip: 'Segarkan data',
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 14),
+                  ),
+                  header: [
+                    const SizedBox(height: 4),
 
                     // 2. SEARCH & FILTER CARD
                     Padding(
@@ -272,6 +304,7 @@ class _MapListScreenState extends ConsumerState<MapListScreen> {
                                           fontWeight: FontWeight.w500,
                                         ),
                                         border: InputBorder.none,
+                                        filled: false,
                                         enabledBorder: InputBorder.none,
                                         focusedBorder: InputBorder.none,
                                         isDense: true,
@@ -434,7 +467,7 @@ class _MapListScreenState extends ConsumerState<MapListScreen> {
                                 final refresh = await context.push<bool>(
                                   '/map/tambah',
                                 );
-                                if (refresh == true) _fetchList();
+                                if (refresh == true) _fetchList(silent: true);
                               },
                               child: Container(
                                 height: 44,
@@ -482,44 +515,17 @@ class _MapListScreenState extends ConsumerState<MapListScreen> {
                       ),
                     ),
                     const SizedBox(height: 12),
-
-                    // 3. LIST DATA
-                    Expanded(
-                      child: _isLoading
-                          ? const Center(
-                              child: CircularProgressIndicator(
-                                color: Color(0xFF4F46E5),
-                              ),
-                            )
-                          : _items.isEmpty
-                          ? const Center(
-                              child: Text(
-                                'Tidak ada data MAP pada periode ini.',
-                                style: TextStyle(
-                                  color: Color(0xFF64748B),
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            )
-                          : RefreshIndicator(
-                              color: const Color(0xFF4F46E5),
-                              onRefresh: _fetchList,
-                              child: ListView.separated(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: horizontalPadding,
-                                  vertical: 6,
-                                ),
-                                itemCount: _items.length,
-                                separatorBuilder: (_, _) =>
-                                    const SizedBox(height: 10),
-                                itemBuilder: (context, idx) {
-                                  final item = _items[idx];
-                                  return _buildMapCard(item);
-                                },
-                              ),
-                            ),
-                    ),
                   ],
+                  isLoading: _isLoading,
+                  error: loadError,
+                  isEmpty: _items.isEmpty,
+                  emptyText: 'Tidak ada data MAP pada periode ini.',
+                  onRefresh: () => _fetchList(silent: true),
+                  sliver: ResponsiveCardSliver(
+                    horizontalPadding: horizontalPadding,
+                    itemCount: _items.length,
+                    itemBuilder: (context, idx) => _buildMapCard(_items[idx]),
+                  ),
                 ),
               ),
             );
@@ -580,174 +586,58 @@ class _MapListScreenState extends ConsumerState<MapListScreen> {
   }
 
   Widget _buildMapCard(MapListItem item) {
-    return AppCard(
-      padding: const EdgeInsets.all(12),
-      onTap: () {
-        context
-            .push('/map/detail/${Uri.encodeComponent(item.nomor)}')
-            .then((_) => _fetchList());
-      },
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header: Nomor, Tanggal & Menu aksi
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.nomor,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Tgl: ${_formatDate(item.tanggal)} • Dateline: ${_formatDate(item.dateline)}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Colors.grey.shade600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              PopupMenuButton<String>(
-                icon: const Icon(Icons.more_vert, size: 20, color: Colors.grey),
-                onSelected: (val) {
-                  if (val == 'detail') {
-                    context
-                        .push('/map/detail/${Uri.encodeComponent(item.nomor)}')
-                        .then((_) => _fetchList());
-                  } else if (val == 'edit') {
-                    context
-                        .push(
-                          '/map/edit/${Uri.encodeComponent(item.nomor)}',
-                          extra: item.nomor,
-                        )
-                        .then((res) {
-                          if (res == true) _fetchList();
-                        });
-                  }
-                },
-                itemBuilder: (ctx) => [
-                  const PopupMenuItem(
-                    value: 'detail',
-                    child: Row(
-                      children: [
-                        Icon(Icons.visibility_outlined, size: 16),
-                        SizedBox(width: 8),
-                        Text('Detail MAP'),
-                      ],
-                    ),
-                  ),
-                  if (editLockReason(
-                        statusEdit: item.ngedit,
-                        isClosed: item.isClosed,
-                      ) ==
-                      null)
-                    const PopupMenuItem(
-                      value: 'edit',
-                      child: Row(
-                        children: [
-                          Icon(Icons.edit, size: 16),
-                          SizedBox(width: 8),
-                          Text('Edit MAP'),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ],
-          ),
-          const Divider(height: 16),
+    final canEdit =
+        editLockReason(statusEdit: item.ngedit, isClosed: item.isClosed) ==
+        null;
+    final nominal = item.nominal ?? 0;
 
-          // Detail Pekerjaan & Customer
-          Text(
-            item.nama,
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+    return RecentHighlight(
+      active: item.nomor == _lastViewed,
+      child: DocumentCard(
+        nomor: item.nomor,
+        status: AppBadge(
+          label: item.isClosed ? 'CLOSED' : 'OPEN',
+          variant: item.isClosed ? BadgeVariant.danger : BadgeVariant.success,
+        ),
+        customer: item.customer,
+        title: item.nama,
+        meta:
+            '${_formatDate(item.tanggal)} • Dateline ${_formatDate(item.dateline)} • Divisi ${item.divisi} • ${item.cab}',
+        sales: item.salesman,
+        badges: [
+          AppBadge(
+            label: 'BAST: ${item.beritaAcara}',
+            variant: item.isBastDone
+                ? BadgeVariant.success
+                : BadgeVariant.warning,
           ),
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Customer: ${item.customer.isNotEmpty ? item.customer : '-'}',
-                  style: const TextStyle(fontSize: 12, color: Colors.black87),
-                ),
-              ),
-              Text(
-                'Divisi: ${item.divisi}',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: Colors.grey.shade700,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 2),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Sales: ${item.salesman.isNotEmpty ? item.salesman : '-'} • Cab: ${item.cab}',
-                  style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-                ),
-              ),
-              if (item.nominal != null && item.nominal! > 0)
-                Text(
-                  FormatHelper.currency(item.nominal!),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.green,
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
-
-          // Status Badges
-          Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            children: [
-              // BAST Badge
-              AppBadge(
-                label: 'BAST: ${item.beritaAcara}',
-                variant: item.isBastDone
-                    ? BadgeVariant.success
-                    : BadgeVariant.warning,
-              ),
-              // Surat Jalan Badge
-              if (item.hasSuratJalan)
-                AppBadge(
-                  label: 'SJ: ${item.suratJalan}',
-                  variant: BadgeVariant.primary,
-                ),
-              // CMO Badge
-              if (item.isCmoApproved)
-                const AppBadge(label: 'CMO ACC', variant: BadgeVariant.success),
-              // Close Badge
-              if (item.isClosed)
-                const AppBadge(label: 'CLOSED', variant: BadgeVariant.danger),
-              // Ngedit Badge
-              if (item.ngedit.isNotEmpty)
-                AppBadge(
-                  label: 'Edit: ${item.ngedit}',
-                  variant: item.ngedit == 'ACC'
-                      ? BadgeVariant.success
-                      : BadgeVariant.warning,
-                ),
-            ],
-          ),
+          if (item.hasSuratJalan) AppBadge(label: 'SJ: ${item.suratJalan}'),
+          if (item.isCmoApproved)
+            const AppBadge(label: 'CMO ACC', variant: BadgeVariant.success),
+          if (item.ngedit.isNotEmpty)
+            AppBadge(
+              label: 'Edit: ${item.ngedit}',
+              variant: item.ngedit == 'ACC'
+                  ? BadgeVariant.success
+                  : BadgeVariant.warning,
+            ),
         ],
+        amount: nominal > 0 ? FormatHelper.currency(nominal) : '-',
+        onTap: () async {
+          await context.push('/map/detail/${Uri.encodeComponent(item.nomor)}');
+          _markViewed(item.nomor);
+          _fetchList(silent: true);
+        },
+        onEdit: canEdit
+            ? () async {
+                final res = await context.push(
+                  '/map/edit/${Uri.encodeComponent(item.nomor)}',
+                  extra: item.nomor,
+                );
+                _markViewed(item.nomor);
+                if (res == true) _fetchList(silent: true);
+              }
+            : null,
       ),
     );
   }

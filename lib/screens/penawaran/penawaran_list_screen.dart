@@ -11,6 +11,9 @@ import '../../repositories/penawaran_repository.dart';
 import '../../widgets/app_date_range_picker_modal.dart';
 import '../../widgets/ui/app_card.dart';
 import '../../widgets/app_reload_button.dart';
+import '../../widgets/ui/scroll_away_list.dart';
+import '../../widgets/ui/recent_highlight.dart';
+import '../../widgets/ui/list_load_failure.dart';
 
 const _kShortMonths = [
   'Jan',
@@ -35,7 +38,8 @@ class PenawaranListScreen extends ConsumerStatefulWidget {
       _PenawaranListScreenState();
 }
 
-class _PenawaranListScreenState extends ConsumerState<PenawaranListScreen> {
+class _PenawaranListScreenState extends ConsumerState<PenawaranListScreen>
+    with ListLoadFailure {
   final _searchController = TextEditingController();
 
   DateTime _startDate = DateTime(DateTime.now().year, DateTime.now().month, 1);
@@ -90,28 +94,56 @@ class _PenawaranListScreenState extends ConsumerState<PenawaranListScreen> {
   String _formatDisplayDate(DateTime d) =>
       '${d.day} ${_kShortMonths[d.month - 1]} ${d.year}';
 
-  Future<void> _fetchPenawaran([String? query]) async {
-    setState(() => _isLoading = true);
+  /// Nomor dokumen yang terakhir dibuka, untuk ditandai pada daftar.
+  String? _lastViewed;
+
+  void _markViewed(String nomor) {
+    if (mounted) setState(() => _lastViewed = nomor);
+  }
+
+  /// Menandai permintaan terbaru agar respons lama yang telat tidak menimpa.
+  int _fetchSeq = 0;
+
+  /// [silent] memperbarui data tanpa mengganti daftar dengan indikator muat,
+  /// sehingga posisi gulir tidak hilang.
+  Future<void> _fetchPenawaran({String? query, bool silent = false}) async {
+    if (!mounted) return;
+    final seq = ++_fetchSeq;
+    if (!silent || _penawaranList.isEmpty) setState(() => _isLoading = true);
 
     final user = ref.read(authProvider).user;
     final isManager = user?.isManager ?? false;
 
     final repo = ref.read(penawaranRepositoryProvider);
-    final results = await repo.getPenawaranList(
-      startDate: _formatYmd(_startDate),
-      endDate: _formatYmd(_endDate),
-      status: 'ALL',
-      search: query ?? _searchController.text.trim(),
-      salesKode: isManager && _selectedSalesKode.isNotEmpty
-          ? _selectedSalesKode
-          : null,
-    );
+    try {
+      final results = await repo.getPenawaranList(
+        startDate: _formatYmd(_startDate),
+        endDate: _formatYmd(_endDate),
+        status: 'ALL',
+        search: query ?? _searchController.text.trim(),
+        salesKode: isManager && _selectedSalesKode.isNotEmpty
+            ? _selectedSalesKode
+            : null,
+      );
 
-    if (mounted) {
-      setState(() {
-        _penawaranList = results;
-        _isLoading = false;
-      });
+      if (mounted && seq == _fetchSeq) {
+        setState(() {
+          _penawaranList = results;
+          _isLoading = false;
+          loadError = null;
+        });
+      }
+    } catch (e) {
+      if (!mounted || seq != _fetchSeq) return;
+      showLoadFailure(
+        e,
+        // Spinner masih tampil berarti belum ada data sah untuk filter ini.
+        keepData: silent && !_isLoading,
+        clear: () {
+          _penawaranList = [];
+          _isLoading = false;
+        },
+      );
     }
   }
 
@@ -153,13 +185,11 @@ class _PenawaranListScreenState extends ConsumerState<PenawaranListScreen> {
       return;
     }
 
-    final refresh = await context.push<bool>(
-      '/penawaran/edit',
-      extra: detail,
-    );
+    final refresh = await context.push<bool>('/penawaran/edit', extra: detail);
 
+    _markViewed(item.nomor);
     if (refresh == true && mounted) {
-      _fetchPenawaran();
+      _fetchPenawaran(silent: true);
     }
   }
 
@@ -244,6 +274,9 @@ class _PenawaranListScreenState extends ConsumerState<PenawaranListScreen> {
                               decoration: const InputDecoration(
                                 hintText: 'Cari sales...',
                                 border: InputBorder.none,
+                                filled: false,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
                                 isDense: true,
                                 contentPadding: EdgeInsets.zero,
                               ),
@@ -402,84 +435,88 @@ class _PenawaranListScreenState extends ConsumerState<PenawaranListScreen> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final isDesktop = ResponsiveHelper.isDesktop(context);
-            final horizontalPadding = ResponsiveHelper.horizontalPadding(context);
+            final horizontalPadding = ResponsiveHelper.horizontalPadding(
+              context,
+            );
 
             return Center(
               child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: ResponsiveHelper.contentWidth(context)),
-                child: Column(
-                  children: [
-                    // 1. TOP HEADER ALA UI-STYLING
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        horizontalPadding,
-                        12,
-                        horizontalPadding,
-                        0,
-                      ),
-                      child: Row(
-                        children: [
-                          GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => context.pop(),
-                            child: Container(
-                              width: 42,
-                              height: 42,
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: const Color.fromRGBO(15, 23, 42, 0.08),
-                                ),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Color.fromRGBO(15, 23, 42, 0.03),
-                                    blurRadius: 6,
-                                    offset: Offset(0, 2),
-                                  ),
-                                ],
+                constraints: BoxConstraints(
+                  maxWidth: ResponsiveHelper.contentWidth(context),
+                ),
+                child: ScrollAwayList(
+                  // 1. TOP HEADER ALA UI-STYLING
+                  pinned: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontalPadding,
+                      12,
+                      horizontalPadding,
+                      0,
+                    ),
+                    child: Row(
+                      children: [
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => context.pop(),
+                          child: Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: const Color.fromRGBO(15, 23, 42, 0.08),
                               ),
-                              alignment: Alignment.center,
-                              child: const Icon(
-                                Icons.chevron_left_rounded,
-                                size: 26,
-                                color: Color(0xFF4F46E5),
-                              ),
-                            ),
-                          ),
-                          Expanded(
-                            child: Column(
-                              children: [
-                                const Text(
-                                  'Penawaran',
-                                  style: TextStyle(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w900,
-                                    color: Color(0xFF0F172A),
-                                    letterSpacing: -0.3,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Periode ${_formatDisplayDate(_startDate)} - ${_formatDisplayDate(_endDate)}',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFF64748B),
-                                  ),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color.fromRGBO(15, 23, 42, 0.03),
+                                  blurRadius: 6,
+                                  offset: Offset(0, 2),
                                 ),
                               ],
                             ),
+                            alignment: Alignment.center,
+                            child: const Icon(
+                              Icons.chevron_left_rounded,
+                              size: 26,
+                              color: Color(0xFF4F46E5),
+                            ),
                           ),
-                          AppReloadButton(
-                            onTap: () => _fetchPenawaran(),
-                            isLoading: _isLoading,
-                            tooltip: 'Segarkan data',
+                        ),
+                        Expanded(
+                          child: Column(
+                            children: [
+                              const Text(
+                                'Penawaran',
+                                style: TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF0F172A),
+                                  letterSpacing: -0.3,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Periode ${_formatDisplayDate(_startDate)} - ${_formatDisplayDate(_endDate)}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
+                        ),
+                        AppReloadButton(
+                          onTap: () => _fetchPenawaran(),
+                          isLoading: _isLoading,
+                          tooltip: 'Segarkan data',
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 14),
+                  ),
+                  header: [
+                    const SizedBox(height: 4),
 
                     // 2. SEARCH & FILTER CARD
                     Padding(
@@ -550,13 +587,14 @@ class _PenawaranListScreenState extends ConsumerState<PenawaranListScreen> {
                                                 fontWeight: FontWeight.w500,
                                               ),
                                               border: InputBorder.none,
+                                              filled: false,
                                               enabledBorder: InputBorder.none,
                                               focusedBorder: InputBorder.none,
                                               isDense: true,
                                               contentPadding: EdgeInsets.zero,
                                             ),
                                             onSubmitted: (q) =>
-                                                _fetchPenawaran(q),
+                                                _fetchPenawaran(query: q),
                                           ),
                                         ),
                                         if (_searchController.text.isNotEmpty)
@@ -566,7 +604,7 @@ class _PenawaranListScreenState extends ConsumerState<PenawaranListScreen> {
                                               setState(() {
                                                 _searchController.clear();
                                               });
-                                              _fetchPenawaran('');
+                                              _fetchPenawaran(query: '');
                                             },
                                             child: const Icon(
                                               Icons.close_rounded,
@@ -778,7 +816,7 @@ class _PenawaranListScreenState extends ConsumerState<PenawaranListScreen> {
                                   '/penawaran/create',
                                 );
                                 if (refresh == true) {
-                                  _fetchPenawaran();
+                                  _fetchPenawaran(silent: true);
                                 }
                               },
                               child: Container(
@@ -833,97 +871,78 @@ class _PenawaranListScreenState extends ConsumerState<PenawaranListScreen> {
                       ),
                     ),
                     const SizedBox(height: 12),
-
-                    // 3. PENAWARAN (RESPONSIVE LIST / GRID)
-                    Expanded(
-                      child: _isLoading
-                          ? const Center(
-                              child: CircularProgressIndicator(
-                                color: Color(0xFF4F46E5),
-                              ),
-                            )
-                          : filteredList.isEmpty
-                          ? const Center(
-                              child: Text(
-                                'Tidak ada data penawaran pada periode ini.',
-                                style: TextStyle(
-                                  color: Color(0xFF64748B),
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            )
-                          : RefreshIndicator(
-                              color: const Color(0xFF4F46E5),
-                              onRefresh: () => _fetchPenawaran(),
-                              child: constraints.maxWidth >= 640
-                                  ? GridView.builder(
-                                      padding: EdgeInsets.symmetric(
-                                        horizontal: horizontalPadding,
-                                        vertical: 6,
-                                      ),
-                                      gridDelegate:
-                                          SliverGridDelegateWithFixedCrossAxisCount(
-                                            crossAxisCount: isDesktop ? 3 : 2,
-                                            mainAxisExtent: 195,
-                                            crossAxisSpacing: 14,
-                                            mainAxisSpacing: 14,
-                                          ),
-                                      itemCount: filteredList.length,
-                                      itemBuilder: (context, index) {
-                                        final item = filteredList[index];
-                                        final canEdit = _canEdit(item);
-                                        return _PenawaranCard(
-                                          item: item,
-                                          currencyFormat: currencyFormat,
-                                          formattedDate: _formatItemDate(
-                                            item.tanggal,
-                                          ),
-                                          onTap: () async {
-                                            await context.push(
-                                              '/penawaran/${Uri.encodeComponent(item.nomor)}',
-                                              extra: item.nomor,
-                                            );
-                                            _fetchPenawaran();
-                                          },
-                                          onEdit: canEdit
-                                              ? () => _handleEdit(item)
-                                              : null,
-                                        );
-                                      },
-                                    )
-                                  : ListView.separated(
-                                      padding: EdgeInsets.symmetric(
-                                        horizontal: horizontalPadding,
-                                        vertical: 6,
-                                      ),
-                                      itemCount: filteredList.length,
-                                      separatorBuilder: (ctx, i) =>
-                                          const SizedBox(height: 10),
-                                      itemBuilder: (context, index) {
-                                        final item = filteredList[index];
-                                        final canEdit = _canEdit(item);
-                                        return _PenawaranCard(
-                                          item: item,
-                                          currencyFormat: currencyFormat,
-                                          formattedDate: _formatItemDate(
-                                            item.tanggal,
-                                          ),
-                                          onTap: () async {
-                                            await context.push(
-                                              '/penawaran/${Uri.encodeComponent(item.nomor)}',
-                                              extra: item.nomor,
-                                            );
-                                            _fetchPenawaran();
-                                          },
-                                          onEdit: canEdit
-                                              ? () => _handleEdit(item)
-                                              : null,
-                                        );
-                                      },
-                                    ),
-                            ),
-                    ),
                   ],
+                  isLoading: _isLoading,
+                  error: loadError,
+                  isEmpty: filteredList.isEmpty,
+                  emptyText: 'Tidak ada data penawaran pada periode ini.',
+                  onRefresh: () => _fetchPenawaran(silent: true),
+                  sliver: SliverPadding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: horizontalPadding,
+                      vertical: 6,
+                    ),
+                    sliver: constraints.maxWidth >= 640
+                        ? SliverGrid.builder(
+                            gridDelegate:
+                                SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: isDesktop ? 3 : 2,
+                                  mainAxisExtent: 195,
+                                  crossAxisSpacing: 14,
+                                  mainAxisSpacing: 14,
+                                ),
+                            itemCount: filteredList.length,
+                            itemBuilder: (context, index) {
+                              final item = filteredList[index];
+                              return RecentHighlight(
+                                active: item.nomor == _lastViewed,
+                                child: _PenawaranCard(
+                                  item: item,
+                                  currencyFormat: currencyFormat,
+                                  formattedDate: _formatItemDate(item.tanggal),
+                                  onTap: () async {
+                                    await context.push(
+                                      '/penawaran/${Uri.encodeComponent(item.nomor)}',
+                                      extra: item.nomor,
+                                    );
+                                    _markViewed(item.nomor);
+                                    _fetchPenawaran(silent: true);
+                                  },
+                                  onEdit: _canEdit(item)
+                                      ? () => _handleEdit(item)
+                                      : null,
+                                ),
+                              );
+                            },
+                          )
+                        : SliverList.separated(
+                            itemCount: filteredList.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 10),
+                            itemBuilder: (context, index) {
+                              final item = filteredList[index];
+                              return RecentHighlight(
+                                active: item.nomor == _lastViewed,
+                                child: _PenawaranCard(
+                                  item: item,
+                                  currencyFormat: currencyFormat,
+                                  formattedDate: _formatItemDate(item.tanggal),
+                                  onTap: () async {
+                                    await context.push(
+                                      '/penawaran/${Uri.encodeComponent(item.nomor)}',
+                                      extra: item.nomor,
+                                    );
+                                    _markViewed(item.nomor);
+                                    _fetchPenawaran(silent: true);
+                                  },
+                                  onEdit: _canEdit(item)
+                                      ? () => _handleEdit(item)
+                                      : null,
+                                ),
+                              );
+                            },
+                          ),
+                  ),
                 ),
               ),
             );

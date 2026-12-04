@@ -4,6 +4,7 @@ import '../core/network/api_client.dart';
 import '../models/mutation_result.dart';
 import '../models/penawaran_model.dart';
 import '../providers/auth_provider.dart';
+import '../core/network/load_failure.dart';
 
 final penawaranRepositoryProvider = Provider<PenawaranRepository>((ref) {
   final api = ref.watch(apiClientProvider);
@@ -46,8 +47,8 @@ class PenawaranRepository {
             .toList();
       }
       return [];
-    } catch (_) {
-      return [];
+    } catch (e) {
+      throw LoadFailure.from(e);
     }
   }
 

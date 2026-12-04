@@ -10,15 +10,39 @@ import '../../repositories/achievement_repository.dart';
 import '../../widgets/ui/app_card.dart';
 import 'circular_progress.dart';
 import '../../widgets/app_reload_button.dart';
+import '../../widgets/ui/document_list.dart';
+import '../../widgets/ui/list_load_failure.dart';
+import '../../widgets/ui/recent_highlight.dart';
+import '../../widgets/ui/scroll_away_list.dart';
 
 const _kShortMonths = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-  'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'Mei',
+  'Jun',
+  'Jul',
+  'Agu',
+  'Sep',
+  'Okt',
+  'Nov',
+  'Des',
 ];
 
 const _kFullMonthNames = [
-  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
-  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
 ];
 
 class AchievementScreen extends ConsumerStatefulWidget {
@@ -28,7 +52,14 @@ class AchievementScreen extends ConsumerStatefulWidget {
   ConsumerState<AchievementScreen> createState() => _AchievementScreenState();
 }
 
-class _AchievementScreenState extends ConsumerState<AchievementScreen> {
+class _AchievementScreenState extends ConsumerState<AchievementScreen>
+    with ListLoadFailure {
+  /// Menandai permintaan terbaru agar balasan lama yang telat tidak menimpa.
+  int _fetchSeq = 0;
+
+  /// Baris yang terakhir dibuka.
+  String? _lastViewed;
+
   final _searchController = TextEditingController();
 
   late int _fromYear;
@@ -56,22 +87,37 @@ class _AchievementScreenState extends ConsumerState<AchievementScreen> {
     super.dispose();
   }
 
-  Future<void> _fetchAchievement() async {
-    setState(() => _isLoading = true);
+  Future<void> _fetchAchievement({bool silent = false}) async {
+    if (!mounted) return;
+    final seq = ++_fetchSeq;
+    if (!silent || _rows.isEmpty) setState(() => _isLoading = true);
 
     final repo = ref.read(achievementRepositoryProvider);
-    final results = await repo.getOmsetRange(
-      fromYear: _fromYear,
-      fromMonth: _fromMonth,
-      toYear: _toYear,
-      toMonth: _toMonth,
-    );
+    try {
+      final results = await repo.getOmsetRange(
+        fromYear: _fromYear,
+        fromMonth: _fromMonth,
+        toYear: _toYear,
+        toMonth: _toMonth,
+      );
 
-    if (mounted) {
-      setState(() {
-        _rows = results;
-        _isLoading = false;
-      });
+      if (mounted && seq == _fetchSeq) {
+        setState(() {
+          _rows = results;
+          _isLoading = false;
+          loadError = null;
+        });
+      }
+    } catch (e) {
+      if (!mounted || seq != _fetchSeq) return;
+      showLoadFailure(
+        e,
+        keepData: silent && !_isLoading,
+        clear: () {
+          _rows = [];
+          _isLoading = false;
+        },
+      );
     }
   }
 
@@ -175,8 +221,9 @@ class _AchievementScreenState extends ConsumerState<AchievementScreen> {
                             value: i + 1,
                             child: Text(
                               _kFullMonthNames[i],
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w700),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           );
                         }),
@@ -195,8 +242,9 @@ class _AchievementScreenState extends ConsumerState<AchievementScreen> {
                             value: y,
                             child: Text(
                               y.toString(),
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w700),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           );
                         }).toList(),
@@ -240,8 +288,10 @@ class _AchievementScreenState extends ConsumerState<AchievementScreen> {
                     },
                     child: const Text(
                       'Terapkan',
-                      style:
-                          TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14,
+                      ),
                     ),
                   ),
                 ),
@@ -249,6 +299,37 @@ class _AchievementScreenState extends ConsumerState<AchievementScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildCard(AchievementUserRow row) {
+    final progress = row.target > 0
+        ? ((row.realisasi / row.target) * 100).clamp(0.0, 500.0)
+        : 0.0;
+    final achValue = row.ach > 0 ? row.ach : progress;
+
+    return RecentHighlight(
+      active: row.kode == _lastViewed,
+      child: _AchievementUserCardRN(
+        row: row,
+        achValue: achValue,
+        barFill: (achValue / 100.0).clamp(0.0, 1.0),
+        targetShort: _formatRupiahShort(row.target),
+        realisasiShort: _formatRupiahShort(row.realisasi),
+        onTap: () async {
+          await context.push(
+            '/achievement/detail',
+            extra: {
+              'userRow': row,
+              'fromYear': _fromYear,
+              'fromMonth': _fromMonth,
+              'toYear': _toYear,
+              'toMonth': _toMonth,
+            },
+          );
+          if (mounted) setState(() => _lastViewed = row.kode);
+        },
       ),
     );
   }
@@ -262,13 +343,17 @@ class _AchievementScreenState extends ConsumerState<AchievementScreen> {
     final filteredRows = _rows.where((r) {
       if (!isManager) {
         final myName = (user?.nama ?? '').trim().toLowerCase();
-        final myKode =
-            (user?.kode ?? user?.salesKode ?? '').trim().toLowerCase();
-        final matches = (myKode.isNotEmpty && r.kode.toLowerCase() == myKode) ||
+        final myKode = (user?.kode ?? user?.salesKode ?? '')
+            .trim()
+            .toLowerCase();
+        final matches =
+            (myKode.isNotEmpty && r.kode.toLowerCase() == myKode) ||
             (myName.isNotEmpty && r.nama.toLowerCase().contains(myName));
-        final hasAnyMatch = _rows.any((x) =>
-            (myKode.isNotEmpty && x.kode.toLowerCase() == myKode) ||
-            (myName.isNotEmpty && x.nama.toLowerCase().contains(myName)));
+        final hasAnyMatch = _rows.any(
+          (x) =>
+              (myKode.isNotEmpty && x.kode.toLowerCase() == myKode) ||
+              (myName.isNotEmpty && x.nama.toLowerCase().contains(myName)),
+        );
         return hasAnyMatch ? matches : true;
       }
 
@@ -279,12 +364,17 @@ class _AchievementScreenState extends ConsumerState<AchievementScreen> {
     }).toList();
 
     // Akumulasi Target & Realisasi
-    final totalTarget =
-        filteredRows.fold<double>(0.0, (acc, r) => acc + r.target);
-    final totalRealisasi =
-        filteredRows.fold<double>(0.0, (acc, r) => acc + r.realisasi);
-    final totalAchPct =
-        totalTarget > 0 ? (totalRealisasi / totalTarget) * 100 : 0.0;
+    final totalTarget = filteredRows.fold<double>(
+      0.0,
+      (acc, r) => acc + r.target,
+    );
+    final totalRealisasi = filteredRows.fold<double>(
+      0.0,
+      (acc, r) => acc + r.realisasi,
+    );
+    final totalAchPct = totalTarget > 0
+        ? (totalRealisasi / totalTarget) * 100
+        : 0.0;
     final isMet = totalRealisasi >= totalTarget && totalTarget > 0;
 
     return Scaffold(
@@ -292,77 +382,76 @@ class _AchievementScreenState extends ConsumerState<AchievementScreen> {
       body: SafeArea(
         child: ResponsiveContainer(
           maxWidth: ResponsiveHelper.contentWidth(context),
-          child: Column(
-            children: [
-              // 1. TOP HEADER ALA REACT-NATIVE
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                child: Row(
-                  children: [
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => context.pop(),
-                      child: Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: const Color.fromRGBO(15, 23, 42, 0.08),
-                          ),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color.fromRGBO(15, 23, 42, 0.03),
-                              blurRadius: 6,
-                              offset: Offset(0, 2),
-                            ),
-                          ],
+          child: ScrollAwayList(
+            // 1. TOP HEADER ALA REACT-NATIVE
+            pinned: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Row(
+                children: [
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => context.pop(),
+                    child: Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: const Color.fromRGBO(15, 23, 42, 0.08),
                         ),
-                        alignment: Alignment.center,
-                        child: const Icon(
-                          Icons.chevron_left_rounded,
-                          size: 26,
-                          color: Color(0xFF4F46E5),
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: Column(
-                        children: [
-                          const Text(
-                            'Achievement',
-                            style: TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.w900,
-                              color: Color(0xFF0F172A),
-                              letterSpacing: -0.3,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            isManager
-                                ? 'Rekap Achievement Seluruh Sales'
-                                : 'Rekap Achievement Pribadi',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF64748B),
-                            ),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color.fromRGBO(15, 23, 42, 0.03),
+                            blurRadius: 6,
+                            offset: Offset(0, 2),
                           ),
                         ],
                       ),
+                      alignment: Alignment.center,
+                      child: const Icon(
+                        Icons.chevron_left_rounded,
+                        size: 26,
+                        color: Color(0xFF4F46E5),
+                      ),
                     ),
-                    AppReloadButton(
-                      onTap: _fetchAchievement,
-                      isLoading: _isLoading,
-                      tooltip: 'Segarkan data',
+                  ),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        const Text(
+                          'Achievement',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w900,
+                            color: Color(0xFF0F172A),
+                            letterSpacing: -0.3,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          isManager
+                              ? 'Rekap Achievement Seluruh Sales'
+                              : 'Rekap Achievement Pribadi',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF64748B),
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                  AppReloadButton(
+                    onTap: _fetchAchievement,
+                    isLoading: _isLoading,
+                    tooltip: 'Segarkan data',
+                  ),
+                ],
               ),
-              const SizedBox(height: 14),
-
+            ),
+            header: [
+              const SizedBox(height: 4),
               // 2. RINGKASAN PROGRESS DENGAN CIRCULAR PROGRESS (ALA REACT NATIVE)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -399,12 +488,18 @@ class _AchievementScreenState extends ConsumerState<AchievementScreen> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Text(
-                                  'Progress Pencapaian',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w800,
-                                    color: Color(0xFF0F172A),
+                                Expanded(
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: const Text(
+                                      'Progress Pencapaian',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                        color: Color(0xFF0F172A),
+                                      ),
+                                    ),
                                   ),
                                 ),
                                 Container(
@@ -573,7 +668,6 @@ class _AchievementScreenState extends ConsumerState<AchievementScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-
               // 3. RENTANG PERIODE AWAL & PERIODE AKHIR RAMPING (ALA REACT NATIVE)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -598,14 +692,14 @@ class _AchievementScreenState extends ConsumerState<AchievementScreen> {
                             onTap: () => _showMonthYearPicker(isStart: true),
                             child: Container(
                               height: 42,
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 12),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
                               decoration: BoxDecoration(
                                 color: Colors.white,
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
-                                  color:
-                                      const Color.fromRGBO(15, 23, 42, 0.08),
+                                  color: const Color.fromRGBO(15, 23, 42, 0.08),
                                 ),
                               ),
                               child: Row(
@@ -653,14 +747,14 @@ class _AchievementScreenState extends ConsumerState<AchievementScreen> {
                             onTap: () => _showMonthYearPicker(isStart: false),
                             child: Container(
                               height: 42,
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 12),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
                               decoration: BoxDecoration(
                                 color: Colors.white,
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
-                                  color:
-                                      const Color.fromRGBO(15, 23, 42, 0.08),
+                                  color: const Color.fromRGBO(15, 23, 42, 0.08),
                                 ),
                               ),
                               child: Row(
@@ -691,7 +785,6 @@ class _AchievementScreenState extends ConsumerState<AchievementScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-
               // 4. PENCARIAN (KHUSUS MANAGER)
               if (isManager) ...[
                 Padding(
@@ -730,6 +823,9 @@ class _AchievementScreenState extends ConsumerState<AchievementScreen> {
                                 color: Color(0xFF64748B),
                               ),
                               border: InputBorder.none,
+                              filled: false,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
                               isDense: true,
                               contentPadding: EdgeInsets.zero,
                             ),
@@ -755,126 +851,19 @@ class _AchievementScreenState extends ConsumerState<AchievementScreen> {
                 ),
                 const SizedBox(height: 12),
               ],
-
-              // 5. DAFTAR ACHIEVEMENT TIAP SALES (CARD SAMA DENGAN REACT NATIVE)
-              Expanded(
-                child: _isLoading
-                    ? const Center(
-                        child: CircularProgressIndicator(
-                          color: Color(0xFF4F46E5),
-                        ),
-                      )
-                    : filteredRows.isEmpty
-                        ? Center(
-                            child: Text(
-                              _rows.isEmpty
-                                  ? 'Data tidak ditemukan'
-                                  : 'Tidak ada sales yang cocok dengan pencarian.',
-                              style: const TextStyle(
-                                color: Color(0xFF64748B),
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          )
-                        : RefreshIndicator(
-                            color: const Color(0xFF4F46E5),
-                            onRefresh: _fetchAchievement,
-                            child: LayoutBuilder(
-                              builder: (context, constraints) {
-                                final isWide = constraints.maxWidth >= 640;
-                                if (isWide) {
-                                  return GridView.builder(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 16,
-                                      vertical: 6,
-                                    ),
-                                    gridDelegate:
-                                        const SliverGridDelegateWithFixedCrossAxisCount(
-                                      crossAxisCount: 2,
-                                      crossAxisSpacing: 12,
-                                      mainAxisSpacing: 10,
-                                      mainAxisExtent: 84,
-                                    ),
-                                    itemCount: filteredRows.length,
-                                    itemBuilder: (context, index) {
-                                      final row = filteredRows[index];
-                                      final prog = (row.target > 0)
-                                          ? ((row.realisasi / row.target) * 100)
-                                              .clamp(0.0, 500.0)
-                                          : 0.0;
-                                      final achValue =
-                                          row.ach > 0 ? row.ach : prog;
-                                      final barFill =
-                                          (achValue / 100.0).clamp(0.0, 1.0);
-
-                                      return _AchievementUserCardRN(
-                                        row: row,
-                                        achValue: achValue,
-                                        barFill: barFill,
-                                        targetShort:
-                                            _formatRupiahShort(row.target),
-                                        realisasiShort:
-                                            _formatRupiahShort(row.realisasi),
-                                        onTap: () {
-                                          context.push('/achievement/detail',
-                                              extra: {
-                                                'userRow': row,
-                                                'fromYear': _fromYear,
-                                                'fromMonth': _fromMonth,
-                                                'toYear': _toYear,
-                                                'toMonth': _toMonth,
-                                              });
-                                        },
-                                      );
-                                    },
-                                  );
-                                }
-
-                                return ListView.separated(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                    vertical: 6,
-                                  ),
-                                  itemCount: filteredRows.length,
-                                  separatorBuilder: (ctx, i) =>
-                                      const SizedBox(height: 10),
-                                  itemBuilder: (context, index) {
-                                    final row = filteredRows[index];
-                                    final prog = (row.target > 0)
-                                        ? ((row.realisasi / row.target) * 100)
-                                            .clamp(0.0, 500.0)
-                                        : 0.0;
-                                    final achValue =
-                                        row.ach > 0 ? row.ach : prog;
-                                    final barFill =
-                                        (achValue / 100.0).clamp(0.0, 1.0);
-
-                                    return _AchievementUserCardRN(
-                                      row: row,
-                                      achValue: achValue,
-                                      barFill: barFill,
-                                      targetShort:
-                                          _formatRupiahShort(row.target),
-                                      realisasiShort:
-                                          _formatRupiahShort(row.realisasi),
-                                      onTap: () {
-                                        context.push('/achievement/detail',
-                                            extra: {
-                                              'userRow': row,
-                                              'fromYear': _fromYear,
-                                              'fromMonth': _fromMonth,
-                                              'toYear': _toYear,
-                                              'toMonth': _toMonth,
-                                            });
-                                      },
-                                    );
-                                  },
-                                );
-                              },
-                            ),
-                          ),
-              ),
             ],
+            isLoading: _isLoading,
+            error: loadError,
+            isEmpty: filteredRows.isEmpty,
+            emptyText: _rows.isEmpty
+                ? 'Data tidak ditemukan'
+                : 'Tidak ada sales yang cocok dengan pencarian.',
+            sliver: ResponsiveCardSliver(
+              itemCount: filteredRows.length,
+              horizontalPadding: 16,
+              itemBuilder: (context, index) => _buildCard(filteredRows[index]),
+            ),
+            onRefresh: () => _fetchAchievement(silent: true),
           ),
         ),
       ),

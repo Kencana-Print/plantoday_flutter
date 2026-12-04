@@ -43,7 +43,6 @@ import '../screens/potensi/laporan_potensi_screen.dart';
 import '../screens/potensi/potensi_screen.dart';
 import '../screens/visit/edit_visit_plan_screen.dart';
 import '../screens/visit/edit_visit_screen.dart';
-import '../screens/visit/rekap_visit_plan_detail_screen.dart';
 import '../screens/visit/tambah_visit_plan_screen.dart';
 import '../screens/visit/tambah_visit_screen.dart';
 import '../screens/visit/visit_plan_screen.dart';
@@ -228,16 +227,6 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (context, state) {
               final plan = state.extra as VisitModel;
               return EditVisitPlanScreen(plan: plan);
-            },
-          ),
-          GoRoute(
-            path: 'detail/:id',
-            name: 'detail-visit-plan',
-            builder: (context, state) {
-              final idStr = state.pathParameters['id'] ?? '0';
-              final id = int.tryParse(idStr) ?? 0;
-              final canEdit = (state.extra as bool?) ?? true;
-              return RekapVisitPlanDetailScreen(id: id, canEdit: canEdit);
             },
           ),
         ],

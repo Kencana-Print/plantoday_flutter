@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/network/api_client.dart';
 import '../models/achievement_model.dart';
 import '../providers/auth_provider.dart';
+import '../core/network/load_failure.dart';
 
 final achievementRepositoryProvider = Provider<AchievementRepository>((ref) {
   final api = ref.watch(apiClientProvider);
@@ -37,8 +38,8 @@ class AchievementRepository {
             .toList();
       }
       return [];
-    } catch (_) {
-      return [];
+    } catch (e) {
+      throw LoadFailure.from(e);
     }
   }
 
@@ -63,8 +64,8 @@ class AchievementRepository {
             .toList();
       }
       return [];
-    } catch (_) {
-      return [];
+    } catch (e) {
+      throw LoadFailure.from(e);
     }
   }
 }

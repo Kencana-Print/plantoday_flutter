@@ -10,10 +10,25 @@ import '../../repositories/tracking_repository.dart';
 import '../../widgets/app_date_range_picker_modal.dart';
 import '../../widgets/ui/segmented_bar.dart';
 import '../../widgets/app_reload_button.dart';
+import '../../widgets/ui/app_card.dart';
+import '../../widgets/ui/document_list.dart';
+import '../../widgets/ui/recent_highlight.dart';
+import '../../widgets/ui/scroll_away_list.dart';
+import '../../widgets/ui/list_load_failure.dart';
 
 const _kShortMonths = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-  'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'Mei',
+  'Jun',
+  'Jul',
+  'Agu',
+  'Sep',
+  'Okt',
+  'Nov',
+  'Des',
 ];
 
 class TrackingMapScreen extends ConsumerStatefulWidget {
@@ -55,11 +70,16 @@ class TrackingMapScreen extends ConsumerStatefulWidget {
   ConsumerState<TrackingMapScreen> createState() => _TrackingMapScreenState();
 }
 
-class _TrackingMapScreenState extends ConsumerState<TrackingMapScreen> {
+class _TrackingMapScreenState extends ConsumerState<TrackingMapScreen>
+    with ListLoadFailure {
   late final TextEditingController _searchController;
 
   DateTime _startDate = DateTime(DateTime.now().year, DateTime.now().month, 1);
-  DateTime _endDate = DateTime(DateTime.now().year, DateTime.now().month + 1, 0);
+  DateTime _endDate = DateTime(
+    DateTime.now().year,
+    DateTime.now().month + 1,
+    0,
+  );
 
   List<TrackingMapListItem> _items = [];
   bool _isLoading = false;
@@ -134,36 +154,61 @@ class _TrackingMapScreenState extends ConsumerState<TrackingMapScreen> {
   String _formatDisplayDate(DateTime d) =>
       '${d.day} ${_kShortMonths[d.month - 1]} ${d.year}';
 
-  Future<void> _fetchData([String? query]) async {
-    setState(() => _isLoading = true);
+  /// Kartu yang terakhir dibuka atau ditutup, untuk ditandai pada daftar.
+  String? _lastViewed;
+
+  /// Menandai permintaan terbaru agar balasan lama yang telat tidak menimpa.
+  int _fetchSeq = 0;
+
+  /// [silent] memuat ulang tanpa spinner, sehingga posisi gulir bertahan.
+  Future<void> _fetchData({String? query, bool silent = false}) async {
+    if (!mounted) return;
+    final seq = ++_fetchSeq;
+    final list = _items;
+    if (!silent || list.isEmpty) setState(() => _isLoading = true);
 
     final user = ref.read(authProvider).user;
     final isManager = user?.isManager ?? false;
 
     final repo = ref.read(trackingRepositoryProvider);
-    final results = await repo.getTrackingMapList(
-      startDate: _formatYmd(_startDate),
-      endDate: _formatYmd(_endDate),
-      search: query ?? _searchController.text.trim(),
-      sales: isManager && _selectedSales.isNotEmpty
-          ? _selectedSales
-          : (!isManager ? user?.nama : null),
-    );
+    try {
+      final results = await repo.getTrackingMapList(
+        startDate: _formatYmd(_startDate),
+        endDate: _formatYmd(_endDate),
+        search: query ?? _searchController.text.trim(),
+        sales: isManager && _selectedSales.isNotEmpty
+            ? _selectedSales
+            : (!isManager ? user?.nama : null),
+      );
 
-    if (mounted) {
-      setState(() {
-        _items = results;
-        if (_salesList.isEmpty && isManager) {
-          final fromData = results
-              .map((e) => e.sales.trim())
-              .where((n) => n.isNotEmpty)
-              .toSet()
-              .toList()
-            ..sort();
-          if (fromData.isNotEmpty) _salesList = fromData;
-        }
-        _isLoading = false;
-      });
+      if (mounted && seq == _fetchSeq) {
+        setState(() {
+          _items = results;
+          if (_salesList.isEmpty && isManager) {
+            final fromData =
+                results
+                    .map((e) => e.sales.trim())
+                    .where((n) => n.isNotEmpty)
+                    .toSet()
+                    .toList()
+                  ..sort();
+            if (fromData.isNotEmpty) _salesList = fromData;
+          }
+          _isLoading = false;
+          loadError = null;
+        });
+      }
+    } catch (e) {
+      if (!mounted || seq != _fetchSeq) return;
+      showLoadFailure(
+        e,
+        // Spinner masih tampil berarti belum ada data sah untuk filter ini.
+        keepData: silent && !_isLoading,
+        clear: () {
+          _items = [];
+          _isLoading = false;
+        },
+      );
     }
   }
 
@@ -216,7 +261,10 @@ class _TrackingMapScreenState extends ConsumerState<TrackingMapScreen> {
                           ),
                         ),
                         IconButton(
-                          icon: const Icon(Icons.close, color: Color(0xFF64748B)),
+                          icon: const Icon(
+                            Icons.close,
+                            color: Color(0xFF64748B),
+                          ),
                           onPressed: () => Navigator.pop(ctx),
                         ),
                       ],
@@ -231,13 +279,20 @@ class _TrackingMapScreenState extends ConsumerState<TrackingMapScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 10),
                       child: Row(
                         children: [
-                          const Icon(Icons.search, size: 18, color: Color(0xFF64748B)),
+                          const Icon(
+                            Icons.search,
+                            size: 18,
+                            color: Color(0xFF64748B),
+                          ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: TextField(
                               decoration: const InputDecoration(
                                 hintText: 'Cari sales...',
                                 border: InputBorder.none,
+                                filled: false,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
                                 isDense: true,
                                 contentPadding: EdgeInsets.zero,
                               ),
@@ -254,15 +309,20 @@ class _TrackingMapScreenState extends ConsumerState<TrackingMapScreen> {
                       child: ListView(
                         children: [
                           ListTile(
-                            leading: const Icon(Icons.people_outline,
-                                color: Color(0xFF4F46E5)),
+                            leading: const Icon(
+                              Icons.people_outline,
+                              color: Color(0xFF4F46E5),
+                            ),
                             title: const Text(
                               'Semua Sales',
                               style: TextStyle(fontWeight: FontWeight.w700),
                             ),
                             selected: _selectedSales.isEmpty,
                             trailing: _selectedSales.isEmpty
-                                ? const Icon(Icons.check, color: Color(0xFF4F46E5))
+                                ? const Icon(
+                                    Icons.check,
+                                    color: Color(0xFF4F46E5),
+                                  )
                                 : null,
                             onTap: () {
                               Navigator.pop(ctx);
@@ -276,14 +336,22 @@ class _TrackingMapScreenState extends ConsumerState<TrackingMapScreen> {
                           ...filtered.map((s) {
                             final isSel = _selectedSales == s;
                             return ListTile(
-                              leading: const Icon(Icons.person_outline,
-                                  color: Color(0xFF64748B)),
-                              title: Text(s,
-                                  style: const TextStyle(fontWeight: FontWeight.w600)),
+                              leading: const Icon(
+                                Icons.person_outline,
+                                color: Color(0xFF64748B),
+                              ),
+                              title: Text(
+                                s,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                               selected: isSel,
                               trailing: isSel
-                                  ? const Icon(Icons.check,
-                                      color: Color(0xFF4F46E5))
+                                  ? const Icon(
+                                      Icons.check,
+                                      color: Color(0xFF4F46E5),
+                                    )
                                   : null,
                               onTap: () {
                                 Navigator.pop(ctx);
@@ -325,7 +393,8 @@ class _TrackingMapScreenState extends ConsumerState<TrackingMapScreen> {
 
   // Hitung jumlah item dengan BAST dan SJ MAP
   int get _bastCount => _items.where((it) => it.tanggalBast.isNotEmpty).length;
-  int get _sjMapCount => _items.where((it) => it.tanggalSjMap.isNotEmpty).length;
+  int get _sjMapCount =>
+      _items.where((it) => it.tanggalSjMap.isNotEmpty).length;
 
   // Logika filter multi-kondisi persis React Native
   List<TrackingMapListItem> get _filteredItems {
@@ -356,98 +425,99 @@ class _TrackingMapScreenState extends ConsumerState<TrackingMapScreen> {
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final isDesktop = ResponsiveHelper.isDesktop(context);
-            final isTablet = ResponsiveHelper.isTablet(context);
-            final horizontalPadding = ResponsiveHelper.horizontalPadding(context);
+            final horizontalPadding = ResponsiveHelper.horizontalPadding(
+              context,
+            );
             final maxContainerWidth = ResponsiveHelper.contentWidth(context);
 
             return Center(
               child: ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: maxContainerWidth),
-                child: Column(
-                  children: [
-                    // 1. TOP HEADER (Persis Tracking Penawaran)
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        horizontalPadding,
-                        12,
-                        horizontalPadding,
-                        0,
-                      ),
-                      child: Row(
-                        children: [
-                          GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () {
-                              if (context.canPop()) {
-                                context.pop();
-                              } else {
-                                context.go('/home');
-                              }
-                            },
-                            child: Container(
-                              width: 42,
-                              height: 42,
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: const Color.fromRGBO(15, 23, 42, 0.08),
-                                ),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Color.fromRGBO(15, 23, 42, 0.03),
-                                    blurRadius: 6,
-                                    offset: Offset(0, 2),
-                                  ),
-                                ],
+                child: ScrollAwayList(
+                  // 1. TOP HEADER (Persis Tracking Penawaran)
+                  pinned: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontalPadding,
+                      12,
+                      horizontalPadding,
+                      0,
+                    ),
+                    child: Row(
+                      children: [
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            if (context.canPop()) {
+                              context.pop();
+                            } else {
+                              context.go('/home');
+                            }
+                          },
+                          child: Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: const Color.fromRGBO(15, 23, 42, 0.08),
                               ),
-                              alignment: Alignment.center,
-                              child: const Icon(
-                                Icons.chevron_left_rounded,
-                                size: 26,
-                                color: Color(0xFF4F46E5),
-                              ),
-                            ),
-                          ),
-                          Expanded(
-                            child: Column(
-                              children: [
-                                const Text(
-                                  'Tracking MAP',
-                                  style: TextStyle(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w900,
-                                    color: Color(0xFF0F172A),
-                                    letterSpacing: -0.3,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                const Text(
-                                  'Pelacakan status BAST & Surat Jalan MAP',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFF64748B),
-                                  ),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color.fromRGBO(15, 23, 42, 0.03),
+                                  blurRadius: 6,
+                                  offset: Offset(0, 2),
                                 ),
                               ],
                             ),
+                            alignment: Alignment.center,
+                            child: const Icon(
+                              Icons.chevron_left_rounded,
+                              size: 26,
+                              color: Color(0xFF4F46E5),
+                            ),
                           ),
-                          AppReloadButton(
-                            onTap: () => _fetchData(),
-                            isLoading: _isLoading,
-                            tooltip: 'Segarkan data',
+                        ),
+                        Expanded(
+                          child: Column(
+                            children: [
+                              const Text(
+                                'Tracking MAP',
+                                style: TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF0F172A),
+                                  letterSpacing: -0.3,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              const Text(
+                                'Pelacakan status BAST & Surat Jalan MAP',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
+                        ),
+                        AppReloadButton(
+                          onTap: () => _fetchData(),
+                          isLoading: _isLoading,
+                          tooltip: 'Segarkan data',
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 14),
+                  ),
+                  header: [
+                    const SizedBox(height: 4),
 
                     // 2. SEARCH & FILTER CARD (Persis Tracking Penawaran)
                     Padding(
-                      padding:
-                          EdgeInsets.symmetric(horizontal: horizontalPadding),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: horizontalPadding,
+                      ),
                       child: Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
@@ -532,15 +602,12 @@ class _TrackingMapScreenState extends ConsumerState<TrackingMapScreen> {
                                 color: const Color(0xFFF1F5F9),
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
-                                  color: const Color.fromRGBO(
-                                    15,
-                                    23,
-                                    42,
-                                    0.06,
-                                  ),
+                                  color: const Color.fromRGBO(15, 23, 42, 0.06),
                                 ),
                               ),
-                              padding: const EdgeInsets.symmetric(horizontal: 12),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
                               alignment: Alignment.center,
                               child: Row(
                                 children: [
@@ -568,11 +635,14 @@ class _TrackingMapScreenState extends ConsumerState<TrackingMapScreen> {
                                           fontWeight: FontWeight.w500,
                                         ),
                                         border: InputBorder.none,
+                                        filled: false,
+                                        enabledBorder: InputBorder.none,
+                                        focusedBorder: InputBorder.none,
                                         isDense: true,
                                         contentPadding: EdgeInsets.zero,
                                       ),
                                       onChanged: (_) => setState(() {}),
-                                      onSubmitted: (q) => _fetchData(q),
+                                      onSubmitted: (q) => _fetchData(query: q),
                                     ),
                                   ),
                                   if (_searchController.text.isNotEmpty)
@@ -580,7 +650,7 @@ class _TrackingMapScreenState extends ConsumerState<TrackingMapScreen> {
                                       behavior: HitTestBehavior.opaque,
                                       onTap: () {
                                         _searchController.clear();
-                                        _fetchData('');
+                                        _fetchData(query: '');
                                       },
                                       child: const Icon(
                                         Icons.close_rounded,
@@ -600,11 +670,11 @@ class _TrackingMapScreenState extends ConsumerState<TrackingMapScreen> {
                                 final isManager = user?.isManager ?? false;
                                 final displayName = isManager
                                     ? (_selectedSales.isEmpty
-                                        ? 'Semua Sales'
-                                        : _selectedSales)
+                                          ? 'Semua Sales'
+                                          : _selectedSales)
                                     : (user?.nama.isNotEmpty == true
-                                        ? user!.nama
-                                        : 'Sales');
+                                          ? user!.nama
+                                          : 'Sales');
 
                                 return GestureDetector(
                                   behavior: HitTestBehavior.opaque,
@@ -617,20 +687,20 @@ class _TrackingMapScreenState extends ConsumerState<TrackingMapScreen> {
                                     decoration: BoxDecoration(
                                       color:
                                           isManager && _selectedSales.isNotEmpty
-                                              ? const Color(0xFFEEF2FF)
-                                              : const Color(0xFFF1F5F9),
+                                          ? const Color(0xFFEEF2FF)
+                                          : const Color(0xFFF1F5F9),
                                       borderRadius: BorderRadius.circular(10),
                                       border: Border.all(
                                         color:
                                             isManager &&
-                                                    _selectedSales.isNotEmpty
-                                                ? const Color(0xFF4F46E5)
-                                                : const Color.fromRGBO(
-                                                    15,
-                                                    23,
-                                                    42,
-                                                    0.08,
-                                                  ),
+                                                _selectedSales.isNotEmpty
+                                            ? const Color(0xFF4F46E5)
+                                            : const Color.fromRGBO(
+                                                15,
+                                                23,
+                                                42,
+                                                0.08,
+                                              ),
                                       ),
                                     ),
                                     child: Row(
@@ -640,9 +710,9 @@ class _TrackingMapScreenState extends ConsumerState<TrackingMapScreen> {
                                           size: 16,
                                           color:
                                               isManager &&
-                                                      _selectedSales.isNotEmpty
-                                                  ? const Color(0xFF4F46E5)
-                                                  : const Color(0xFF64748B),
+                                                  _selectedSales.isNotEmpty
+                                              ? const Color(0xFF4F46E5)
+                                              : const Color(0xFF64748B),
                                         ),
                                         const SizedBox(width: 8),
                                         Expanded(
@@ -653,15 +723,15 @@ class _TrackingMapScreenState extends ConsumerState<TrackingMapScreen> {
                                               fontWeight: FontWeight.w700,
                                               color:
                                                   isManager &&
-                                                          _selectedSales.isNotEmpty
-                                                      ? const Color(0xFF4F46E5)
-                                                      : (isManager
-                                                          ? const Color(
-                                                              0xFF0F172A,
-                                                            )
-                                                          : const Color(
-                                                              0xFF64748B,
-                                                            )),
+                                                      _selectedSales.isNotEmpty
+                                                  ? const Color(0xFF4F46E5)
+                                                  : (isManager
+                                                        ? const Color(
+                                                            0xFF0F172A,
+                                                          )
+                                                        : const Color(
+                                                            0xFF64748B,
+                                                          )),
                                             ),
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
@@ -712,183 +782,190 @@ class _TrackingMapScreenState extends ConsumerState<TrackingMapScreen> {
                               scrollDirection: Axis.horizontal,
                               child: Row(
                                 children: [
-                                // Chip 1: Semua
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 8.0),
-                                  child: GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: () {
-                                      setState(() {
-                                        _isFilterBast = false;
-                                        _isFilterSjMap = false;
-                                      });
-                                    },
-                                    child: AnimatedContainer(
-                                      duration: const Duration(
-                                        milliseconds: 180,
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 7,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color:
-                                            (!_isFilterBast && !_isFilterSjMap)
-                                                ? const Color(0xFF4F46E5)
-                                                : const Color(0xFFEEF2FF),
-                                        borderRadius:
-                                            BorderRadius.circular(10),
-                                        border: Border.all(
-                                          color:
-                                              (!_isFilterBast && !_isFilterSjMap)
-                                                  ? const Color(0xFF4F46E5)
-                                                  : const Color(0xFFC7D2FE),
-                                          width:
-                                              (!_isFilterBast && !_isFilterSjMap)
-                                                  ? 1.4
-                                                  : 1.0,
+                                  // Chip 1: Semua
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 8.0),
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: () {
+                                        setState(() {
+                                          _isFilterBast = false;
+                                          _isFilterSjMap = false;
+                                        });
+                                      },
+                                      child: AnimatedContainer(
+                                        duration: const Duration(
+                                          milliseconds: 180,
                                         ),
-                                      ),
-                                      child: Text(
-                                        'ALL (${_items.length})',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w800,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 7,
+                                        ),
+                                        decoration: BoxDecoration(
                                           color:
-                                              (!_isFilterBast && !_isFilterSjMap)
-                                                  ? Colors.white
-                                                  : const Color(0xFF4338CA),
+                                              (!_isFilterBast &&
+                                                  !_isFilterSjMap)
+                                              ? const Color(0xFF4F46E5)
+                                              : const Color(0xFFEEF2FF),
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                          border: Border.all(
+                                            color:
+                                                (!_isFilterBast &&
+                                                    !_isFilterSjMap)
+                                                ? const Color(0xFF4F46E5)
+                                                : const Color(0xFFC7D2FE),
+                                            width:
+                                                (!_isFilterBast &&
+                                                    !_isFilterSjMap)
+                                                ? 1.4
+                                                : 1.0,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          'ALL (${_items.length})',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800,
+                                            color:
+                                                (!_isFilterBast &&
+                                                    !_isFilterSjMap)
+                                                ? Colors.white
+                                                : const Color(0xFF4338CA),
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ),
-                                ),
 
-                                // Chip 2: BAST
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 8.0),
-                                  child: GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: () {
-                                      setState(() {
-                                        _isFilterBast = !_isFilterBast;
-                                      });
-                                    },
-                                    child: AnimatedContainer(
-                                      duration: const Duration(
-                                        milliseconds: 180,
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 7,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: _isFilterBast
-                                            ? const Color(0xFF10B981)
-                                            : const Color(0xFFECFDF5),
-                                        borderRadius:
-                                            BorderRadius.circular(10),
-                                        border: Border.all(
+                                  // Chip 2: BAST
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 8.0),
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: () {
+                                        setState(() {
+                                          _isFilterBast = !_isFilterBast;
+                                        });
+                                      },
+                                      child: AnimatedContainer(
+                                        duration: const Duration(
+                                          milliseconds: 180,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 7,
+                                        ),
+                                        decoration: BoxDecoration(
                                           color: _isFilterBast
                                               ? const Color(0xFF10B981)
-                                              : const Color(0xFFA7F3D0),
-                                          width: _isFilterBast ? 1.4 : 1.0,
+                                              : const Color(0xFFECFDF5),
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                          border: Border.all(
+                                            color: _isFilterBast
+                                                ? const Color(0xFF10B981)
+                                                : const Color(0xFFA7F3D0),
+                                            width: _isFilterBast ? 1.4 : 1.0,
+                                          ),
                                         ),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Container(
-                                            width: 7,
-                                            height: 7,
-                                            decoration: BoxDecoration(
-                                              color: _isFilterBast
-                                                  ? Colors.white
-                                                  : const Color(0xFF10B981),
-                                              shape: BoxShape.circle,
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Container(
+                                              width: 7,
+                                              height: 7,
+                                              decoration: BoxDecoration(
+                                                color: _isFilterBast
+                                                    ? Colors.white
+                                                    : const Color(0xFF10B981),
+                                                shape: BoxShape.circle,
+                                              ),
                                             ),
-                                          ),
-                                          const SizedBox(width: 5),
-                                          Text(
-                                            'BAST ($_bastCount)',
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w800,
-                                              color: _isFilterBast
-                                                  ? Colors.white
-                                                  : const Color(0xFF059669),
+                                            const SizedBox(width: 5),
+                                            Text(
+                                              'BAST ($_bastCount)',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w800,
+                                                color: _isFilterBast
+                                                    ? Colors.white
+                                                    : const Color(0xFF059669),
+                                              ),
                                             ),
-                                          ),
-                                        ],
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
 
-                                // Chip 3: SJ MAP
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 8.0),
-                                  child: GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: () {
-                                      setState(() {
-                                        _isFilterSjMap = !_isFilterSjMap;
-                                      });
-                                    },
-                                    child: AnimatedContainer(
-                                      duration: const Duration(
-                                        milliseconds: 180,
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 7,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: _isFilterSjMap
-                                            ? const Color(0xFF3B82F6)
-                                            : const Color(0xFFEFF6FF),
-                                        borderRadius:
-                                            BorderRadius.circular(10),
-                                        border: Border.all(
+                                  // Chip 3: SJ MAP
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 8.0),
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: () {
+                                        setState(() {
+                                          _isFilterSjMap = !_isFilterSjMap;
+                                        });
+                                      },
+                                      child: AnimatedContainer(
+                                        duration: const Duration(
+                                          milliseconds: 180,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 7,
+                                        ),
+                                        decoration: BoxDecoration(
                                           color: _isFilterSjMap
                                               ? const Color(0xFF3B82F6)
-                                              : const Color(0xFFBFDBFE),
-                                          width: _isFilterSjMap ? 1.4 : 1.0,
+                                              : const Color(0xFFEFF6FF),
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                          border: Border.all(
+                                            color: _isFilterSjMap
+                                                ? const Color(0xFF3B82F6)
+                                                : const Color(0xFFBFDBFE),
+                                            width: _isFilterSjMap ? 1.4 : 1.0,
+                                          ),
                                         ),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Container(
-                                            width: 7,
-                                            height: 7,
-                                            decoration: BoxDecoration(
-                                              color: _isFilterSjMap
-                                                  ? Colors.white
-                                                  : const Color(0xFF3B82F6),
-                                              shape: BoxShape.circle,
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Container(
+                                              width: 7,
+                                              height: 7,
+                                              decoration: BoxDecoration(
+                                                color: _isFilterSjMap
+                                                    ? Colors.white
+                                                    : const Color(0xFF3B82F6),
+                                                shape: BoxShape.circle,
+                                              ),
                                             ),
-                                          ),
-                                          const SizedBox(width: 5),
-                                          Text(
-                                            'SJ MAP ($_sjMapCount)',
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w800,
-                                              color: _isFilterSjMap
-                                                  ? Colors.white
-                                                  : const Color(0xFF1D4ED8),
+                                            const SizedBox(width: 5),
+                                            Text(
+                                              'SJ MAP ($_sjMapCount)',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w800,
+                                                color: _isFilterSjMap
+                                                    ? Colors.white
+                                                    : const Color(0xFF1D4ED8),
+                                              ),
                                             ),
-                                          ),
-                                        ],
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 10),
+                            const SizedBox(height: 10),
 
                             // 5. Segmented Bar Progress Distribution
                             SegmentedBar(
@@ -903,12 +980,14 @@ class _TrackingMapScreenState extends ConsumerState<TrackingMapScreen> {
                                 ),
                                 SegmentItem(
                                   count:
-                                      (_items.length - _bastCount - _sjMapCount) >
-                                              0
-                                          ? (_items.length -
+                                      (_items.length -
                                               _bastCount -
-                                              _sjMapCount)
-                                          : 0,
+                                              _sjMapCount) >
+                                          0
+                                      ? (_items.length -
+                                            _bastCount -
+                                            _sjMapCount)
+                                      : 0,
                                   color: const Color(0xFFE2E8F0),
                                 ),
                               ],
@@ -919,66 +998,18 @@ class _TrackingMapScreenState extends ConsumerState<TrackingMapScreen> {
                       ),
                     ),
                     const SizedBox(height: 10),
-
-                    // 3. DAFTAR KARTU ACCORDION TRACKING MAP
-                    Expanded(
-                      child: _isLoading
-                          ? const Center(
-                              child: CircularProgressIndicator(
-                                color: Color(0xFF4F46E5),
-                              ),
-                            )
-                          : displayList.isEmpty
-                              ? const Center(
-                                  child: Text(
-                                    'Data tracking MAP tidak ditemukan.',
-                                    style: TextStyle(
-                                      color: Color(0xFF64748B),
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                )
-                              : RefreshIndicator(
-                                  color: const Color(0xFF4F46E5),
-                                  onRefresh: () => _fetchData(),
-                                  child: isDesktop || isTablet
-                                      ? _buildAdaptiveGrid(
-                                          items: displayList,
-                                          horizontalPadding: horizontalPadding,
-                                        )
-                                      : ListView.separated(
-                                          padding: EdgeInsets.symmetric(
-                                            horizontal: horizontalPadding,
-                                            vertical: 6,
-                                          ),
-                                          itemCount: displayList.length,
-                                          separatorBuilder: (_, _) =>
-                                              const SizedBox(height: 12),
-                                          itemBuilder: (context, index) {
-                                            final item = displayList[index];
-                                            final key =
-                                                '${item.noMap}-${item.tanggalMap}-$index';
-                                            final isOpened =
-                                                _openedItemKeys.contains(key);
-
-                                            return _TrackingMapRowCard(
-                                              item: item,
-                                              isOpened: isOpened,
-                                              onToggle: () {
-                                                setState(() {
-                                                  if (isOpened) {
-                                                    _openedItemKeys.remove(key);
-                                                  } else {
-                                                    _openedItemKeys.add(key);
-                                                  }
-                                                });
-                                              },
-                                            );
-                                          },
-                                        ),
-                                ),
-                    ),
                   ],
+                  isLoading: _isLoading,
+                  error: loadError,
+                  isEmpty: displayList.isEmpty,
+                  emptyText: 'Data tracking MAP tidak ditemukan.',
+                  sliver: ResponsiveColumnsSliver(
+                    itemCount: displayList.length,
+                    horizontalPadding: horizontalPadding,
+                    itemBuilder: (context, index) =>
+                        _buildCard(displayList[index], index),
+                  ),
+                  onRefresh: () => _fetchData(silent: true),
                 ),
               ),
             );
@@ -988,55 +1019,25 @@ class _TrackingMapScreenState extends ConsumerState<TrackingMapScreen> {
     );
   }
 
-  // Tampilan 2 kolom berdampingan untuk Tablet / Desktop
-  Widget _buildAdaptiveGrid({
-    required List<TrackingMapListItem> items,
-    required double horizontalPadding,
-  }) {
-    final col1 = <Widget>[];
-    final col2 = <Widget>[];
+  Widget _buildCard(TrackingMapListItem item, int index) {
+    final key = '${item.noMap}-${item.tanggalMap}-$index';
+    final isOpened = _openedItemKeys.contains(key);
 
-    for (int i = 0; i < items.length; i++) {
-      final item = items[i];
-      final key = '${item.noMap}-${item.tanggalMap}-$i';
-      final isOpened = _openedItemKeys.contains(key);
-
-      final cardWidget = Padding(
-        padding: const EdgeInsets.only(bottom: 14),
-        child: _TrackingMapRowCard(
-          item: item,
-          isOpened: isOpened,
-          onToggle: () {
-            setState(() {
-              if (isOpened) {
-                _openedItemKeys.remove(key);
-              } else {
-                _openedItemKeys.add(key);
-              }
-            });
-          },
-        ),
-      );
-
-      if (i % 2 == 0) {
-        col1.add(cardWidget);
-      } else {
-        col2.add(cardWidget);
-      }
-    }
-
-    return SingleChildScrollView(
-      padding: EdgeInsets.symmetric(
-        horizontal: horizontalPadding,
-        vertical: 6,
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(child: Column(children: col1)),
-          const SizedBox(width: 14),
-          Expanded(child: Column(children: col2)),
-        ],
+    return RecentHighlight(
+      active: _lastViewed == key,
+      child: _TrackingMapRowCard(
+        item: item,
+        isOpened: isOpened,
+        onToggle: () {
+          setState(() {
+            _lastViewed = key;
+            if (isOpened) {
+              _openedItemKeys.remove(key);
+            } else {
+              _openedItemKeys.add(key);
+            }
+          });
+        },
       ),
     );
   }
@@ -1057,19 +1058,9 @@ class _TrackingMapRowCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final notes = TrackingMapScreen.splitNotes(item.mspkKeterangan);
 
-    return Container(
+    return AppCard(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isOpened
-              ? const Color(0xFF4F46E5)
-              : const Color.fromRGBO(15, 23, 42, 0.08),
-          width: isOpened ? 1.4 : 1.0,
-        ),
-        boxShadow: isOpened ? AppShadows.card : AppShadows.softCard,
-      ),
+      onTap: onToggle,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1086,13 +1077,17 @@ class _TrackingMapRowCard extends StatelessWidget {
                     children: [
                       Row(
                         children: [
-                          Text(
-                            item.noMap,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w900,
-                              color: Color(0xFF4F46E5),
-                              letterSpacing: -0.2,
+                          Flexible(
+                            child: Text(
+                              item.noMap,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w900,
+                                color: Color(0xFF0F172A),
+                                letterSpacing: -0.2,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -1161,8 +1156,10 @@ class _TrackingMapRowCard extends StatelessWidget {
               // Kolom BAST
               Expanded(
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     color: item.tanggalBast.isNotEmpty
                         ? const Color(0xFFECFDF5)
@@ -1207,8 +1204,10 @@ class _TrackingMapRowCard extends StatelessWidget {
               // Kolom SJ MAP
               Expanded(
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     color: item.tanggalSjMap.isNotEmpty
                         ? const Color(0xFFEFF6FF)
@@ -1283,29 +1282,34 @@ class _TrackingMapRowCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   if (notes.isNotEmpty) ...[
-                    ...notes.map((note) => Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 1.5),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text('•  ',
-                                  style: TextStyle(
-                                      color: Color(0xFF4F46E5),
-                                      fontWeight: FontWeight.w900,
-                                      fontSize: 12)),
-                              Expanded(
-                                child: Text(
-                                  note,
-                                  style: const TextStyle(
-                                    fontSize: 11.5,
-                                    color: Color(0xFF334155),
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                    ...notes.map(
+                      (note) => Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 1.5),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              '•  ',
+                              style: TextStyle(
+                                color: Color(0xFF4F46E5),
+                                fontWeight: FontWeight.w900,
+                                fontSize: 12,
+                              ),
+                            ),
+                            Expanded(
+                              child: Text(
+                                note,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: Color(0xFF334155),
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
-                            ],
-                          ),
-                        )),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ] else
                     const Text(
                       '-',

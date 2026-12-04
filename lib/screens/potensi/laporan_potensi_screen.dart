@@ -147,7 +147,7 @@ class _LaporanPotensiScreenState extends ConsumerState<LaporanPotensiScreen> {
       sales: isManager && _selectedSales.isNotEmpty
           ? _selectedSales
           : (!isManager ? user?.nama : null),
-    );
+    ).catchError((Object _) => const PotensiResult(list: []));
 
     if (mounted) {
       setState(() {
@@ -418,6 +418,9 @@ class _LaporanPotensiScreenState extends ConsumerState<LaporanPotensiScreen> {
                               decoration: const InputDecoration(
                                 hintText: 'Cari nama sales...',
                                 border: InputBorder.none,
+                                filled: false,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
                                 isDense: true,
                                 contentPadding: EdgeInsets.zero,
                               ),
@@ -777,6 +780,9 @@ class _LaporanPotensiScreenState extends ConsumerState<LaporanPotensiScreen> {
                                               fontWeight: FontWeight.w500,
                                             ),
                                             border: InputBorder.none,
+                                            filled: false,
+                                            enabledBorder: InputBorder.none,
+                                            focusedBorder: InputBorder.none,
                                             isDense: true,
                                             contentPadding: EdgeInsets.zero,
                                           ),

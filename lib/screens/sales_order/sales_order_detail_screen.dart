@@ -2,14 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/utils/app_toast.dart';
 import '../../core/utils/document_edit_access.dart';
 import '../../core/utils/format_helper.dart';
 import '../../models/sales_order_model.dart';
 import '../../models/user_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../repositories/sales_order_repository.dart';
-import '../../widgets/close_reason_dialog.dart';
 import '../../widgets/ui/app_badge.dart';
 import '../../widgets/ui/detail_widgets.dart';
 
@@ -63,48 +61,6 @@ class _SalesOrderDetailScreenState
         _errorMessage = 'Gagal memuat detail SO: $e';
         _isLoading = false;
       });
-    }
-  }
-
-  Future<void> _handleToggleClose() async {
-    if (_detail == null) return;
-    final willClose = !_detail!.isClosed;
-    String alasan = '';
-
-    if (willClose) {
-      final picked = await showCloseReasonDialog(
-        context,
-        title: 'Close Sales Order',
-        nomor: _detail!.nomor,
-      );
-      if (picked == null) return;
-      alasan = picked;
-    } else {
-      final confirm = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => DetailDialog(
-          title: 'Konfirmasi Buka Kembali SO',
-          message:
-              'Apakah Anda yakin ingin membuka kembali SO ${_detail!.nomor}?',
-          confirmText: 'Open Transaksi',
-          onConfirm: () => Navigator.pop(ctx, true),
-        ),
-      );
-      if (confirm != true) return;
-    }
-
-    final repo = ref.read(salesOrderRepositoryProvider);
-    final res = await repo.toggleClose(
-      _detail!.nomor,
-      isClose: willClose,
-      alasan: alasan,
-    );
-    if (!mounted) return;
-    if (res.success) {
-      AppToast.success(context, res.message);
-      _loadDetail();
-    } else {
-      AppToast.error(context, res.message);
     }
   }
 
@@ -407,14 +363,6 @@ class _SalesOrderDetailScreenState
           if (refresh == true) _loadDetail();
         },
       ),
-      secondary: [
-        DetailActionButton(
-          label: d.isClosed ? 'Open' : 'Close',
-          icon: d.isClosed ? Icons.lock_open : Icons.lock,
-          color: d.isClosed ? StatusColors.acc : AppColors.warningText,
-          onPressed: _handleToggleClose,
-        ),
-      ],
     );
   }
 }

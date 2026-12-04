@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../models/achievement_model.dart';
 import '../../repositories/achievement_repository.dart';
 import 'circular_progress.dart';
+import '../../core/network/load_failure.dart';
+import '../../core/utils/app_toast.dart';
+import '../../widgets/ui/detail_widgets.dart';
 
 class AchievementDetailUserScreen extends ConsumerStatefulWidget {
   final AchievementUserRow userRow;
@@ -34,6 +36,7 @@ class _AchievementDetailUserScreenState
     with SingleTickerProviderStateMixin {
   List<AchievementMonthlyItem> _monthlyItems = [];
   bool _isLoading = false;
+  String? _loadError;
   late AnimationController _skeletonController;
   late Animation<double> _skeletonPulse;
 
@@ -72,8 +75,9 @@ class _AchievementDetailUserScreenState
     super.dispose();
   }
 
-  Future<void> _fetchMonthlyDetail() async {
-    setState(() => _isLoading = true);
+  /// [silent] memuat ulang tanpa mengganti isi dengan kerangka muat.
+  Future<void> _fetchMonthlyDetail({bool silent = false}) async {
+    if (!silent || _monthlyItems.isEmpty) setState(() => _isLoading = true);
 
     final repo = ref.read(achievementRepositoryProvider);
 
@@ -82,7 +86,9 @@ class _AchievementDetailUserScreenState
     final targetIndex = widget.toYear * 12 + (widget.toMonth - 1);
     final fiveMonthsPriorIndex = targetIndex - 5;
     final fromReqIndex = widget.fromYear * 12 + (widget.fromMonth - 1);
-    final effectiveFromIndex = fromReqIndex < fiveMonthsPriorIndex ? fromReqIndex : fiveMonthsPriorIndex;
+    final effectiveFromIndex = fromReqIndex < fiveMonthsPriorIndex
+        ? fromReqIndex
+        : fiveMonthsPriorIndex;
     final fetchFromYear = effectiveFromIndex ~/ 12;
     final fetchFromMonth = (effectiveFromIndex % 12) + 1;
 
@@ -91,16 +97,31 @@ class _AchievementDetailUserScreenState
     final toYm =
         '${widget.toYear}-${widget.toMonth.toString().padLeft(2, '0')}';
 
-    final items = await repo.getMonthlyOmsetByUser(
-      kode: widget.userRow.kode,
-      fromYm: fromYm,
-      toYm: toYm,
-    );
+    try {
+      final items = await repo.getMonthlyOmsetByUser(
+        kode: widget.userRow.kode,
+        fromYm: fromYm,
+        toYm: toYm,
+      );
 
-    if (mounted) {
+      if (mounted) {
+        setState(() {
+          _monthlyItems = items;
+          _isLoading = false;
+          _loadError = null;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      final message = LoadFailure.from(e).message;
+      if (silent && !_isLoading) {
+        AppToast.error(context, message);
+        return;
+      }
       setState(() {
-        _monthlyItems = items;
+        _monthlyItems = [];
         _isLoading = false;
+        _loadError = message;
       });
     }
   }
@@ -158,10 +179,7 @@ class _AchievementDetailUserScreenState
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [
-            Color(0xFFF7F9FF),
-            Color(0xFFFFFFFF),
-          ],
+          colors: [Color(0xFFF7F9FF), Color(0xFFFFFFFF)],
         ),
       ),
       child: Scaffold(
@@ -173,127 +191,29 @@ class _AchievementDetailUserScreenState
               builder: (context, constraints) {
                 final isDesktop = ResponsiveHelper.isDesktop(context);
                 final isTablet = ResponsiveHelper.isTablet(context);
-                final horizontalPad = ResponsiveHelper.horizontalPadding(context);
+                final horizontalPad = ResponsiveHelper.horizontalPadding(
+                  context,
+                );
 
                 return Column(
                   children: [
-                    // 1. TOP HEADER (Responsive)
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        horizontalPad,
-                        12,
-                        horizontalPad,
-                        10,
-                      ),
-                      child: Row(
-                        children: [
-                          // Tombol Back
-                          GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () {
-                              if (context.canPop()) {
-                                context.pop();
-                              } else {
-                                context.go('/achievement');
-                              }
-                            },
-                            child: Container(
-                              width: isDesktop ? 42 : 38,
-                              height: isDesktop ? 42 : 38,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFF1F5F9),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: const Color.fromRGBO(
-                                    15,
-                                    23,
-                                    42,
-                                    0.08,
-                                  ),
-                                ),
-                              ),
-                              alignment: Alignment.center,
-                              child: Icon(
-                                Icons.arrow_back_ios_new_rounded,
-                                size: isDesktop ? 20 : 18,
-                                color: const Color(0xFF4F46E5),
-                              ),
-                            ),
-                          ),
-
-                          // Title & Subtitle di Tengah
-                          Expanded(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                Text(
-                                  'Detail Achievement',
-                                  style: TextStyle(
-                                    fontSize: isDesktop ? 22 : 20,
-                                    fontWeight: FontWeight.w900,
-                                    color: const Color(0xFF0F172A),
-                                    letterSpacing: 0.2,
-                                  ),
-                                  textAlign: TextAlign.center,
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  '${u.nama} • ${u.jabatan}',
-                                  style: TextStyle(
-                                    fontSize: isDesktop ? 13 : 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: const Color(0xFF64748B),
-                                  ),
-                                  textAlign: TextAlign.center,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
-                            ),
-                          ),
-
-                          // Tombol Refresh di Kanan
-                          GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: _fetchMonthlyDetail,
-                            child: Container(
-                              width: isDesktop ? 42 : 38,
-                              height: isDesktop ? 42 : 38,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFF1F5F9),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: const Color.fromRGBO(
-                                    15,
-                                    23,
-                                    42,
-                                    0.08,
-                                  ),
-                                ),
-                              ),
-                              alignment: Alignment.center,
-                              child: _isLoading
-                                  ? const SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: Color(0xFF4F46E5),
-                                      ),
-                                    )
-                                  : Icon(
-                                      Icons.refresh_rounded,
-                                      size: isDesktop ? 20 : 18,
-                                      color: const Color(0xFF4F46E5),
-                                    ),
-                            ),
-                          ),
-                        ],
-                      ),
+                    // 1. TOP HEADER
+                    DetailHeader(
+                      title: 'Detail Achievement',
+                      subtitle: '${u.nama} • ${u.jabatan}',
+                      fallbackRoute: '/achievement',
+                      isLoading: _isLoading,
+                      onReload: _fetchMonthlyDetail,
                     ),
 
-                    if (isTablet || isDesktop) ...[
+                    if (_loadError != null)
+                      Expanded(
+                        child: DetailLoadError(
+                          message: _loadError!,
+                          onRetry: _fetchMonthlyDetail,
+                        ),
+                      )
+                    else if (isTablet || isDesktop) ...[
                       // 2. STAY DI ATAS: Card Chart Circle (Tablet & Desktop)
                       Padding(
                         padding: EdgeInsets.fromLTRB(
@@ -330,7 +250,7 @@ class _AchievementDetailUserScreenState
                       // 3. SCROLLABLE DAFTAR SPK DI BAWAHNYA
                       Expanded(
                         child: RefreshIndicator(
-                          onRefresh: _fetchMonthlyDetail,
+                          onRefresh: () => _fetchMonthlyDetail(silent: true),
                           color: const Color(0xFF4F46E5),
                           child: _buildTabletDesktopSpkList(
                             isDesktop: isDesktop,
@@ -344,7 +264,7 @@ class _AchievementDetailUserScreenState
                       // MOBILE: SCROLL TERPADU (SingleChildScrollView)
                       Expanded(
                         child: RefreshIndicator(
-                          onRefresh: _fetchMonthlyDetail,
+                          onRefresh: () => _fetchMonthlyDetail(silent: true),
                           color: const Color(0xFF4F46E5),
                           child: SingleChildScrollView(
                             physics: const AlwaysScrollableScrollPhysics(),
@@ -396,9 +316,7 @@ class _AchievementDetailUserScreenState
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: const Color.fromRGBO(15, 23, 42, 0.08),
-        ),
+        border: Border.all(color: AppColors.border),
         boxShadow: AppShadows.softCard,
       ),
       child: Row(
@@ -488,7 +406,7 @@ class _AchievementDetailUserScreenState
                 ),
                 Container(
                   height: 1,
-                  color: const Color.fromRGBO(15, 23, 42, 0.08),
+                  color: AppColors.border,
                   margin: const EdgeInsets.symmetric(vertical: 10),
                 ),
                 // 4 Metrik disusun dalam 2 kolom baris
@@ -559,10 +477,8 @@ class _AchievementDetailUserScreenState
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: const Color.fromRGBO(15, 23, 42, 0.08),
-            ),
+            borderRadius: BorderRadius.circular(AppRadius.large),
+            border: Border.all(color: AppColors.border),
             boxShadow: AppShadows.softCard,
           ),
           child: _buildEmptyState(),
@@ -582,10 +498,8 @@ class _AchievementDetailUserScreenState
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(
-                  color: const Color.fromRGBO(15, 23, 42, 0.08),
-                ),
+                borderRadius: BorderRadius.circular(AppRadius.large),
+                border: Border.all(color: AppColors.border),
                 boxShadow: AppShadows.softCard,
               ),
               child: Column(
@@ -625,10 +539,7 @@ class _AchievementDetailUserScreenState
                       mainAxisExtent: 118,
                     ),
                     itemBuilder: (context, idx) {
-                      return _buildSpkCard(
-                        allSpkList[idx],
-                        marginZero: true,
-                      );
+                      return _buildSpkCard(allSpkList[idx], marginZero: true);
                     },
                   ),
                 ],
@@ -655,10 +566,8 @@ class _AchievementDetailUserScreenState
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: const Color.fromRGBO(15, 23, 42, 0.08),
-        ),
+        borderRadius: BorderRadius.circular(AppRadius.large),
+        border: Border.all(color: AppColors.border),
         boxShadow: AppShadows.softCard,
       ),
       child: Column(
@@ -722,7 +631,7 @@ class _AchievementDetailUserScreenState
                     ),
                     Container(
                       height: 1,
-                      color: const Color.fromRGBO(15, 23, 42, 0.08),
+                      color: AppColors.border,
                       margin: const EdgeInsets.symmetric(vertical: 8),
                     ),
                     _buildSummaryRow('Target', _formatRupiah(target)),
@@ -747,7 +656,7 @@ class _AchievementDetailUserScreenState
           // DIVIDER LINE
           Container(
             height: 1,
-            color: const Color.fromRGBO(15, 23, 42, 0.08),
+            color: AppColors.border,
             margin: const EdgeInsets.symmetric(vertical: 14),
           ),
 
@@ -815,8 +724,12 @@ class _AchievementDetailUserScreenState
 
     final totalSemua = realisasiSpanduk + realisasiGarmen + realisasiMmt;
 
-    final pctSpanduk = totalSemua > 0 ? (realisasiSpanduk / totalSemua) * 100 : 0.0;
-    final pctGarmen = totalSemua > 0 ? (realisasiGarmen / totalSemua) * 100 : 0.0;
+    final pctSpanduk = totalSemua > 0
+        ? (realisasiSpanduk / totalSemua) * 100
+        : 0.0;
+    final pctGarmen = totalSemua > 0
+        ? (realisasiGarmen / totalSemua) * 100
+        : 0.0;
     final pctMmt = totalSemua > 0 ? (realisasiMmt / totalSemua) * 100 : 0.0;
 
     return Container(
@@ -824,7 +737,7 @@ class _AchievementDetailUserScreenState
       decoration: BoxDecoration(
         color: const Color(0xFFF8FAFC),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color.fromRGBO(15, 23, 42, 0.08)),
+        border: Border.all(color: AppColors.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -832,19 +745,30 @@ class _AchievementDetailUserScreenState
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Row(
-                children: [
-                  Icon(Icons.bar_chart_rounded, size: 18, color: Color(0xFF4F46E5)),
-                  SizedBox(width: 6),
-                  Text(
-                    'Realisasi per Divisi',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w900,
-                      color: Color(0xFF0F172A),
+              Expanded(
+                child: const Row(
+                  children: [
+                    Icon(
+                      Icons.bar_chart_rounded,
+                      size: 18,
+                      color: Color(0xFF4F46E5),
                     ),
-                  ),
-                ],
+                    SizedBox(width: 6),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          'Realisasi per Divisi',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w900,
+                            color: Color(0xFF0F172A),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
@@ -907,30 +831,45 @@ class _AchievementDetailUserScreenState
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Row(
-              children: [
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: const TextStyle(
+            Flexible(
+              child: Row(
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: color,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        label,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF1E293B),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  '${_formatRupiah(nilai)} (${percentage.toStringAsFixed(1)}%)',
+                  style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w800,
-                    color: Color(0xFF1E293B),
+                    color: color,
                   ),
                 ),
-              ],
-            ),
-            Text(
-              '${_formatRupiah(nilai)} (${percentage.toStringAsFixed(1)}%)',
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w800,
-                color: color,
               ),
             ),
           ],
@@ -956,9 +895,7 @@ class _AchievementDetailUserScreenState
       decoration: BoxDecoration(
         color: const Color(0xFFF1F5F9),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(
-          color: const Color.fromRGBO(15, 23, 42, 0.08),
-        ),
+        border: Border.all(color: AppColors.border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1023,9 +960,7 @@ class _AchievementDetailUserScreenState
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: const Color.fromRGBO(15, 23, 42, 0.08),
-        ),
+        border: Border.all(color: AppColors.border),
         boxShadow: AppShadows.softCard,
       ),
       child: Column(
@@ -1063,9 +998,7 @@ class _AchievementDetailUserScreenState
                         decoration: BoxDecoration(
                           color: const Color(0x1A10B981),
                           borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: const Color(0xFF10B981),
-                          ),
+                          border: Border.all(color: const Color(0xFF10B981)),
                         ),
                         child: const Text(
                           'CLOSE',
@@ -1086,9 +1019,7 @@ class _AchievementDetailUserScreenState
                         decoration: BoxDecoration(
                           color: const Color(0x1AEF4444),
                           borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: const Color(0xFFEF4444),
-                          ),
+                          border: Border.all(color: const Color(0xFFEF4444)),
                         ),
                         child: const Text(
                           'OPEN',
@@ -1209,9 +1140,7 @@ class _AchievementDetailUserScreenState
       decoration: BoxDecoration(
         color: const Color.fromRGBO(241, 245, 249, 0.55),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: const Color.fromRGBO(15, 23, 42, 0.08),
-        ),
+        border: Border.all(color: AppColors.border),
       ),
       child: const Text(
         'Tidak ada SPK terbit di periode ini',
@@ -1230,10 +1159,7 @@ class _SpkSkeletonCard extends StatelessWidget {
   final Animation<double> pulse;
   final bool marginZero;
 
-  const _SpkSkeletonCard({
-    required this.pulse,
-    this.marginZero = false,
-  });
+  const _SpkSkeletonCard({required this.pulse, this.marginZero = false});
 
   @override
   Widget build(BuildContext context) {
@@ -1248,9 +1174,7 @@ class _SpkSkeletonCard extends StatelessWidget {
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: const Color.fromRGBO(15, 23, 42, 0.08),
-              ),
+              border: Border.all(color: AppColors.border),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

@@ -6,6 +6,7 @@ import '../core/constants/app_constants.dart';
 import '../core/network/api_client.dart';
 import '../models/visit_model.dart';
 import '../providers/auth_provider.dart';
+import '../core/network/load_failure.dart';
 
 final visitRepositoryProvider = Provider<VisitRepository>((ref) {
   final api = ref.watch(apiClientProvider);
@@ -56,7 +57,7 @@ class VisitRepository {
       return [];
     } catch (e, stack) {
       debugPrint('[VisitRepository] getVisitList error: $e\n$stack');
-      return [];
+      throw LoadFailure.from(e);
     }
   }
 
@@ -106,7 +107,7 @@ class VisitRepository {
       return [];
     } catch (e, stack) {
       debugPrint('[VisitRepository] getVisitPlanList error: $e\n$stack');
-      return [];
+      throw LoadFailure.from(e);
     }
   }
 
@@ -421,33 +422,8 @@ class VisitRepository {
         return names;
       }
       return [];
-    } catch (_) {
-      return [];
-    }
-  }
-
-  Future<Map<String, dynamic>?> getRekapVisitPlanDetail(int id) async {
-    try {
-      final response = await _api.dio.get('/rekap-visit-plan/$id');
-      if (response.data != null && response.data['data'] != null) {
-        return response.data['data'] as Map<String, dynamic>;
-      }
-      return null;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Future<bool> updateRekapVisitPlanNote(int id, String note) async {
-    try {
-      final response = await _api.dio.put(
-        '/rekap-visit-plan/$id/note',
-        data: {'note': note},
-      );
-      return response.data != null && response.data['success'] == true;
-    } catch (_) {
-      return false;
+    } catch (e) {
+      throw LoadFailure.from(e);
     }
   }
 }
-

@@ -9,6 +9,8 @@ import '../../models/invoice_jatuh_tempo_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../repositories/invoice_jatuh_tempo_repository.dart';
 import '../../widgets/app_reload_button.dart';
+import '../../widgets/ui/scroll_away_list.dart';
+import '../../widgets/ui/list_load_failure.dart';
 
 class InvoiceJatuhTempoScreen extends ConsumerStatefulWidget {
   const InvoiceJatuhTempoScreen({super.key});
@@ -19,7 +21,8 @@ class InvoiceJatuhTempoScreen extends ConsumerStatefulWidget {
 }
 
 class _InvoiceJatuhTempoScreenState
-    extends ConsumerState<InvoiceJatuhTempoScreen> {
+    extends ConsumerState<InvoiceJatuhTempoScreen>
+    with ListLoadFailure {
   final _searchController = TextEditingController();
 
   final _monthNames = const [
@@ -34,7 +37,7 @@ class _InvoiceJatuhTempoScreenState
     'September',
     'Oktober',
     'November',
-    'Desember'
+    'Desember',
   ];
 
   late final int _activeMonth = DateTime.now().month;
@@ -86,37 +89,59 @@ class _InvoiceJatuhTempoScreenState
     return list;
   }
 
-  Future<void> _fetchData() async {
-    setState(() => _isLoading = true);
+  /// Menandai permintaan terbaru agar balasan lama yang telat tidak menimpa.
+  int _fetchSeq = 0;
+
+  /// [silent] memuat ulang tanpa spinner, sehingga posisi gulir bertahan.
+  Future<void> _fetchData({bool silent = false}) async {
+    if (!mounted) return;
+    final seq = ++_fetchSeq;
+    final list = _items;
+    if (!silent || list.isEmpty) setState(() => _isLoading = true);
 
     final repo = ref.read(invoiceJatuhTempoRepositoryProvider);
-    final result = await repo.getInvoiceJatuhTempo(
-      sales: _selectedSales.isNotEmpty ? _selectedSales : null,
-      month: _activeMonth,
-      year: _activeYear,
-    );
+    try {
+      final result = await repo.getInvoiceJatuhTempo(
+        sales: _selectedSales.isNotEmpty ? _selectedSales : null,
+        month: _activeMonth,
+        year: _activeYear,
+      );
 
-    if (mounted) {
-      setState(() {
-        _summary = result.summary;
-        _items = result.items;
-        _isLoading = false;
+      if (mounted && seq == _fetchSeq) {
+        setState(() {
+          _summary = result.summary;
+          _items = result.items;
+          _isLoading = false;
+          loadError = null;
 
-        if (_selectedSales.isEmpty) {
-          final names = result.summary?.availableSalesNames ?? const [];
-          if (names.isNotEmpty) {
-            _cachedSalesList = names;
+          if (_selectedSales.isEmpty) {
+            final names = result.summary?.availableSalesNames ?? const [];
+            if (names.isNotEmpty) {
+              _cachedSalesList = names;
+            }
           }
-        }
 
-        // Otomatis buka grup pertama jika belum ada yang dibuka
-        if (_expandedSales.isEmpty && _items.isNotEmpty) {
-          final firstSales = _items.first.salNama.trim().isNotEmpty
-              ? _items.first.salNama.trim()
-              : '(Tanpa Sales)';
-          _expandedSales.add(firstSales);
-        }
-      });
+          // Otomatis buka grup pertama jika belum ada yang dibuka
+          if (_expandedSales.isEmpty && _items.isNotEmpty) {
+            final firstSales = _items.first.salNama.trim().isNotEmpty
+                ? _items.first.salNama.trim()
+                : '(Tanpa Sales)';
+            _expandedSales.add(firstSales);
+          }
+        });
+      }
+    } catch (e) {
+      if (!mounted || seq != _fetchSeq) return;
+      showLoadFailure(
+        e,
+        // Spinner masih tampil berarti belum ada data sah untuk filter ini.
+        keepData: silent && !_isLoading,
+        clear: () {
+          _items = [];
+          _summary = null;
+          _isLoading = false;
+        },
+      );
     }
   }
 
@@ -298,97 +323,97 @@ class _InvoiceJatuhTempoScreenState
         child: LayoutBuilder(
           builder: (context, constraints) {
             final isDesktop = ResponsiveHelper.isDesktop(context);
-            final horizontalPadding =
-                ResponsiveHelper.horizontalPadding(context);
+            final horizontalPadding = ResponsiveHelper.horizontalPadding(
+              context,
+            );
             final maxContainerWidth = ResponsiveHelper.contentWidth(context);
 
             return Center(
               child: ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: maxContainerWidth),
-                child: Column(
-                  children: [
-                    // 1. TOP HEADER
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        horizontalPadding,
-                        12,
-                        horizontalPadding,
-                        0,
-                      ),
-                      child: Row(
-                        children: [
-                          GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () {
-                              if (context.canPop()) {
-                                context.pop();
-                              } else {
-                                context.go('/');
-                              }
-                            },
-                            child: Container(
-                              width: isDesktop ? 44 : 42,
-                              height: isDesktop ? 44 : 42,
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color:
-                                      const Color.fromRGBO(15, 23, 42, 0.08),
-                                ),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Color.fromRGBO(15, 23, 42, 0.03),
-                                    blurRadius: 6,
-                                    offset: Offset(0, 2),
-                                  ),
-                                ],
+                child: ScrollAwayList(
+                  // 1. TOP HEADER
+                  pinned: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontalPadding,
+                      12,
+                      horizontalPadding,
+                      0,
+                    ),
+                    child: Row(
+                      children: [
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            if (context.canPop()) {
+                              context.pop();
+                            } else {
+                              context.go('/');
+                            }
+                          },
+                          child: Container(
+                            width: isDesktop ? 44 : 42,
+                            height: isDesktop ? 44 : 42,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: const Color.fromRGBO(15, 23, 42, 0.08),
                               ),
-                              alignment: Alignment.center,
-                              child: Icon(
-                                Icons.chevron_left_rounded,
-                                size: isDesktop ? 26 : 24,
-                                color: const Color(0xFF4F46E5),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              children: [
-                                const Text(
-                                  'Invoice Jatuh Tempo',
-                                  style: TextStyle(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w900,
-                                    color: Color(0xFF0F172A),
-                                    letterSpacing: -0.3,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${_monthNames[_activeMonth - 1]} $_activeYear · $totalInvoiceAktif invoice aktif · ${salesGroups.length} sales',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFF64748B),
-                                  ),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color.fromRGBO(15, 23, 42, 0.03),
+                                  blurRadius: 6,
+                                  offset: Offset(0, 2),
                                 ),
                               ],
                             ),
+                            alignment: Alignment.center,
+                            child: Icon(
+                              Icons.chevron_left_rounded,
+                              size: isDesktop ? 26 : 24,
+                              color: const Color(0xFF4F46E5),
+                            ),
                           ),
-                          AppReloadButton(
-                            onTap: () => _fetchData(),
-                            isLoading: _isLoading,
-                            tooltip: 'Segarkan data',
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            children: [
+                              const Text(
+                                'Invoice Jatuh Tempo',
+                                style: TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF0F172A),
+                                  letterSpacing: -0.3,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${_monthNames[_activeMonth - 1]} $_activeYear · $totalInvoiceAktif invoice aktif · ${salesGroups.length} sales',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
+                        ),
+                        AppReloadButton(
+                          onTap: () => _fetchData(),
+                          isLoading: _isLoading,
+                          tooltip: 'Segarkan data',
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 12),
+                  ),
+                  header: [
+                    const SizedBox(height: 4),
 
                     // 2. KPI SUMMARY BAR (4 Metrik Manksi: Invoice Aktif, Sisa Tagihan, Terealisasi, Batal)
-                    if (!_isLoading)
+                    if (!_isLoading && loadError == null)
                       Padding(
                         padding: EdgeInsets.symmetric(
                           horizontal: horizontalPadding,
@@ -464,8 +489,12 @@ class _InvoiceJatuhTempoScreenState
                                   color: const Color(0xFFF1F5F9),
                                   borderRadius: BorderRadius.circular(12),
                                   border: Border.all(
-                                    color:
-                                        const Color.fromRGBO(15, 23, 42, 0.06),
+                                    color: const Color.fromRGBO(
+                                      15,
+                                      23,
+                                      42,
+                                      0.06,
+                                    ),
                                   ),
                                 ),
                                 padding: const EdgeInsets.symmetric(
@@ -498,6 +527,9 @@ class _InvoiceJatuhTempoScreenState
                                             fontWeight: FontWeight.w500,
                                           ),
                                           border: InputBorder.none,
+                                          filled: false,
+                                          enabledBorder: InputBorder.none,
+                                          focusedBorder: InputBorder.none,
                                           isDense: true,
                                           contentPadding: EdgeInsets.zero,
                                         ),
@@ -580,51 +612,31 @@ class _InvoiceJatuhTempoScreenState
                       ),
                     ),
                     const SizedBox(height: 10),
-
-                    // 4. LIST PER SALES (ACCORDION) & DETAIL INKASO
-                    Expanded(
-                      child: _isLoading
-                          ? const Center(
-                              child: CircularProgressIndicator(
-                                color: Color(0xFFEA580C),
-                              ),
-                            )
-                          : salesGroups.isEmpty
-                              ? const Center(
-                                  child: Text(
-                                    'Tidak ada invoice jatuh tempo.',
-                                    style: TextStyle(
-                                      color: Color(0xFF64748B),
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                )
-                              : RefreshIndicator(
-                                  color: const Color(0xFFEA580C),
-                                  onRefresh: () => _fetchData(),
-                                  child: ListView.separated(
-                                    padding: EdgeInsets.fromLTRB(
-                                      horizontalPadding,
-                                      4,
-                                      horizontalPadding,
-                                      20,
-                                    ),
-                                    itemCount: salesGroups.length,
-                                    separatorBuilder: (_, _) =>
-                                        const SizedBox(height: 10),
-                                    itemBuilder: (context, idx) {
-                                      final grp = salesGroups[idx];
-                                      final isExpanded = _expandedSales
-                                          .contains(grp.salNama);
-                                      return _buildSalesAccordionCard(
-                                        grp,
-                                        isExpanded,
-                                      );
-                                    },
-                                  ),
-                                ),
-                    ),
                   ],
+                  isLoading: _isLoading,
+                  error: loadError,
+                  isEmpty: salesGroups.isEmpty,
+                  emptyText: 'Tidak ada invoice jatuh tempo.',
+                  sliver: SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontalPadding,
+                      4,
+                      horizontalPadding,
+                      8,
+                    ),
+                    sliver: SliverList.separated(
+                      itemCount: salesGroups.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (context, idx) {
+                        final grp = salesGroups[idx];
+                        return _buildSalesAccordionCard(
+                          grp,
+                          _expandedSales.contains(grp.salNama),
+                        );
+                      },
+                    ),
+                  ),
+                  onRefresh: () => _fetchData(silent: true),
                 ),
               ),
             );
@@ -789,177 +801,190 @@ class _InvoiceJatuhTempoScreenState
           // Detail Inkaso milik Sales ini
           if (isExpanded) ...[
             const Divider(height: 1, color: Color(0xFFE2E8F0)),
-            Builder(builder: (context) {
-              final limit = _itemsLimitPerSales[grp.salNama] ?? 50;
-              final displayItems = grp.items.take(limit).toList();
-              final hasMore = grp.items.length > limit;
+            Builder(
+              builder: (context) {
+                final limit = _itemsLimitPerSales[grp.salNama] ?? 50;
+                final displayItems = grp.items.take(limit).toList();
+                final hasMore = grp.items.length > limit;
 
-              return Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  children: [
-                    ...displayItems.map((item) {
-                      final color = _agingColor(item.terlambatHari);
-                      final bg = _agingBg(item.terlambatHari);
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF8FAFC),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: const Color.fromRGBO(15, 23, 42, 0.06),
+                return Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    children: [
+                      ...displayItems.map((item) {
+                        final color = _agingColor(item.terlambatHari);
+                        final bg = _agingBg(item.terlambatHari);
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF8FAFC),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: const Color.fromRGBO(15, 23, 42, 0.06),
+                              ),
                             ),
-                          ),
-                          child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  item.notaTampil.isNotEmpty
-                                      ? item.notaTampil
-                                      : item.nota,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        item.notaTampil.isNotEmpty
+                                            ? item.notaTampil
+                                            : item.nota,
+                                        style: const TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w900,
+                                          color: Color(0xFF0F172A),
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 7,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: bg,
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(
+                                          color: color.withValues(alpha: 0.25),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        '${item.tempo} · ${item.terlambatHari}h',
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: color,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  item.cusNama.isNotEmpty
+                                      ? item.cusNama
+                                      : item.cusKode,
                                   style: const TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w900,
-                                    color: Color(0xFF0F172A),
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF334155),
                                   ),
-                                  maxLines: 1,
+                                  maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: bg,
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(
-                                    color: color.withValues(alpha: 0.25),
-                                  ),
-                                ),
-                                child: Text(
-                                  '${item.tempo} · ${item.terlambatHari}h',
-                                  style: TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: color,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            item.cusNama.isNotEmpty
-                                ? item.cusNama
-                                : item.cusKode,
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF334155),
-                            ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _miniMetric(
-                                  'Nominal Awal',
-                                  _currencyFormat.format(item.nominal),
-                                ),
-                              ),
-                              Expanded(
-                                child: _miniMetric(
-                                  'Terealisasi',
-                                  _currencyFormat.format(item.terbayar),
-                                  valueColor: const Color(0xFF10B981),
-                                ),
-                              ),
-                              Expanded(
-                                child: _miniMetric(
-                                  'Sisa Tagihan',
-                                  _currencyFormat.format(item.sisa),
-                                  valueColor: const Color(0xFFEA580C),
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (item.tglTarget.isNotEmpty ||
-                              item.catatan.isNotEmpty) ...[
-                            const SizedBox(height: 8),
-                            const Divider(height: 1, color: Color(0xFFE2E8F0)),
-                            const SizedBox(height: 6),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                if (item.tglTarget.isNotEmpty)
-                                  Text(
-                                    'Target Bayar: ${item.tglTarget}',
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: Color(0xFF475569),
-                                    ),
-                                  ),
-                                if (item.catatan.isNotEmpty)
-                                  Flexible(
-                                    child: Text(
-                                      '${item.catatan}${item.userCreate.isNotEmpty ? ' · ${item.userCreate}' : ''}',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        fontStyle: FontStyle.italic,
-                                        color: Color(0xFF64748B),
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: _miniMetric(
+                                        'Nominal Awal',
+                                        _currencyFormat.format(item.nominal),
                                       ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      textAlign: TextAlign.right,
                                     ),
+                                    Expanded(
+                                      child: _miniMetric(
+                                        'Terealisasi',
+                                        _currencyFormat.format(item.terbayar),
+                                        valueColor: const Color(0xFF10B981),
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: _miniMetric(
+                                        'Sisa Tagihan',
+                                        _currencyFormat.format(item.sisa),
+                                        valueColor: const Color(0xFFEA580C),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                if (item.tglTarget.isNotEmpty ||
+                                    item.catatan.isNotEmpty) ...[
+                                  const SizedBox(height: 8),
+                                  const Divider(
+                                    height: 1,
+                                    color: Color(0xFFE2E8F0),
                                   ),
+                                  const SizedBox(height: 6),
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      if (item.tglTarget.isNotEmpty)
+                                        Text(
+                                          'Target Bayar: ${item.tglTarget}',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFF475569),
+                                          ),
+                                        ),
+                                      if (item.catatan.isNotEmpty)
+                                        Flexible(
+                                          child: Text(
+                                            '${item.catatan}${item.userCreate.isNotEmpty ? ' · ${item.userCreate}' : ''}',
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              fontStyle: FontStyle.italic,
+                                              color: Color(0xFF64748B),
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            textAlign: TextAlign.right,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ],
                               ],
                             ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  );
-                    }),
-                    if (hasMore)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4, bottom: 4),
-                        child: OutlinedButton.icon(
-                          onPressed: () {
-                            setState(() {
-                              _itemsLimitPerSales[grp.salNama] = limit + 50;
-                            });
-                          },
-                          icon: const Icon(Icons.expand_more_rounded, size: 18),
-                          label: Text(
-                            'Tampilkan 50 invoice lagi (${grp.items.length - limit} tersisa)',
-                            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
                           ),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: const Color(0xFF4F46E5),
-                            side: const BorderSide(color: Color(0xFFCBD5E1)),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
+                        );
+                      }),
+                      if (hasMore)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4, bottom: 4),
+                          child: OutlinedButton.icon(
+                            onPressed: () {
+                              setState(() {
+                                _itemsLimitPerSales[grp.salNama] = limit + 50;
+                              });
+                            },
+                            icon: const Icon(
+                              Icons.expand_more_rounded,
+                              size: 18,
+                            ),
+                            label: Text(
+                              'Tampilkan 50 invoice lagi (${grp.items.length - limit} tersisa)',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12,
+                              ),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFF4F46E5),
+                              side: const BorderSide(color: Color(0xFFCBD5E1)),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                  ],
-                ),
-              );
-            }),
+                    ],
+                  ),
+                );
+              },
+            ),
           ],
         ],
       ),

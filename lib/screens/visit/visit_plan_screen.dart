@@ -11,6 +11,11 @@ import '../../providers/auth_provider.dart';
 import '../../repositories/visit_repository.dart';
 import '../../widgets/app_date_range_picker_modal.dart';
 import '../../widgets/app_reload_button.dart';
+import '../../widgets/ui/activity_card.dart';
+import '../../widgets/ui/document_list.dart';
+import '../../widgets/ui/list_load_failure.dart';
+import '../../widgets/ui/recent_highlight.dart';
+import '../../widgets/ui/scroll_away_list.dart';
 
 const _kShortMonths = [
   'Jan',
@@ -34,7 +39,14 @@ class VisitPlanScreen extends ConsumerStatefulWidget {
   ConsumerState<VisitPlanScreen> createState() => _VisitPlanScreenState();
 }
 
-class _VisitPlanScreenState extends ConsumerState<VisitPlanScreen> {
+class _VisitPlanScreenState extends ConsumerState<VisitPlanScreen>
+    with ListLoadFailure {
+  /// Menandai permintaan terbaru agar balasan lama yang telat tidak menimpa.
+  int _fetchSeq = 0;
+
+  /// Data yang terakhir dibuka lewat tombol di kartu.
+  int? _lastViewed;
+
   DateTime _startDate = DateTime(DateTime.now().year, DateTime.now().month, 1);
   DateTime _endDate = DateTime(
     DateTime.now().year,
@@ -49,24 +61,12 @@ class _VisitPlanScreenState extends ConsumerState<VisitPlanScreen> {
   bool _onlyBelum = false;
   List<VisitModel> _plans = [];
   bool _isLoading = false;
-  VisitModel? _selectedPlan;
-
-  final ScrollController _scrollController = ScrollController();
-  bool _showScrollFab = false;
 
   final List<String> _cabangOptions = ['JAKARTA', 'JATIM', 'JATENG', 'PUSAT'];
 
   @override
   void initState() {
     super.initState();
-    _scrollController.addListener(() {
-      final show =
-          _scrollController.hasClients && _scrollController.offset > 200;
-      if (show != _showScrollFab) {
-        setState(() => _showScrollFab = show);
-      }
-    });
-
     final user = ref.read(authProvider).user;
     final isManager = user?.jabatan.toUpperCase() == 'MANAGER';
 
@@ -84,12 +84,6 @@ class _VisitPlanScreenState extends ConsumerState<VisitPlanScreen> {
       _selectedSales = user?.nama ?? '';
       _fetchPlans();
     }
-  }
-
-  @override
-  void dispose() {
-    _scrollController.dispose();
-    super.dispose();
   }
 
   String _formatDisplayDate(DateTime d) {
@@ -126,26 +120,52 @@ class _VisitPlanScreenState extends ConsumerState<VisitPlanScreen> {
   }
 
   Future<void> _fetchSalesForCabang(String cabang) async {
-    final repo = ref.read(visitRepositoryProvider);
-    final sales = await repo.getSalesByCabang(cabang);
+    // Balasan untuk cabang sebelumnya tidak boleh dipakai lagi.
+    final seq = ++_fetchSeq;
+    setState(() {
+      _selectedSales = '';
+      _salesList = [];
+      _isLoading = true;
+      loadError = null;
+    });
 
-    if (mounted) {
-      setState(() {
-        _salesList = sales;
-        _selectedSales = sales.isNotEmpty ? sales.first : '';
-      });
-      if (_selectedSales.isNotEmpty) {
-        _fetchPlans();
-      } else {
-        setState(() {
+    final List<String> sales;
+    try {
+      sales = await ref.read(visitRepositoryProvider).getSalesByCabang(cabang);
+    } catch (e) {
+      if (!mounted || seq != _fetchSeq) return;
+      showLoadFailure(
+        e,
+        keepData: false,
+        clear: () {
           _plans = [];
           _isLoading = false;
-        });
-      }
+        },
+      );
+      return;
     }
+    if (!mounted || seq != _fetchSeq) return;
+
+    setState(() {
+      _salesList = sales;
+      _selectedSales = sales.isNotEmpty ? sales.first : '';
+    });
+    _fetchPlans();
   }
 
-  Future<void> _fetchPlans() async {
+  /// Tarik untuk muat ulang dan tombol "Coba Lagi".
+  Future<void> _refresh() {
+    final isManager =
+        ref.read(authProvider).user?.jabatan.toUpperCase() == 'MANAGER';
+    // Daftar sales gagal dimuat: ulangi dari sana.
+    return isManager && _selectedSales.isEmpty
+        ? _fetchSalesForCabang(_selectedCabang)
+        : _fetchPlans(silent: true);
+  }
+
+  Future<void> _fetchPlans({bool silent = false}) async {
+    if (!mounted) return;
+    final seq = ++_fetchSeq;
     final user = ref.read(authProvider).user;
     final isManager = user?.jabatan.toUpperCase() == 'MANAGER';
     final repo = ref.read(visitRepositoryProvider);
@@ -156,33 +176,44 @@ class _VisitPlanScreenState extends ConsumerState<VisitPlanScreen> {
       if (mounted) {
         setState(() {
           _plans = [];
+          loadError = null;
           _isLoading = false;
         });
       }
       return;
     }
 
-    setState(() {
-      _isLoading = true;
-      _selectedPlan = null;
-    });
+    if (!silent || _plans.isEmpty) setState(() => _isLoading = true);
 
     final startStr = _formatYmd(_startDate);
     final endStr = _formatYmd(_endDate);
 
-    final results = await repo.getVisitPlanList(
-      cabang: _selectedCabang,
-      sales: targetSales,
-      startDate: startStr,
-      endDate: endStr,
-      isManager: isManager,
-    );
+    try {
+      final results = await repo.getVisitPlanList(
+        cabang: _selectedCabang,
+        sales: targetSales,
+        startDate: startStr,
+        endDate: endStr,
+        isManager: isManager,
+      );
 
-    if (mounted) {
-      setState(() {
-        _plans = results;
-        _isLoading = false;
-      });
+      if (mounted && seq == _fetchSeq) {
+        setState(() {
+          _plans = results;
+          _isLoading = false;
+          loadError = null;
+        });
+      }
+    } catch (e) {
+      if (!mounted || seq != _fetchSeq) return;
+      showLoadFailure(
+        e,
+        keepData: silent && !_isLoading,
+        clear: () {
+          _plans = [];
+          _isLoading = false;
+        },
+      );
     }
   }
 
@@ -526,6 +557,53 @@ class _VisitPlanScreenState extends ConsumerState<VisitPlanScreen> {
     );
   }
 
+  Future<void> _openForm(String route, {Object? extra, int? id}) async {
+    final refresh = await context.push<bool>(route, extra: extra);
+    if (!mounted) return;
+    if (id != null) setState(() => _lastViewed = id);
+    if (refresh == true) _fetchPlans(silent: true);
+  }
+
+  Widget _buildCard(VisitModel plan) {
+    final isDone = plan.realisasi == 'Y';
+
+    return RecentHighlight(
+      active: plan.id == _lastViewed,
+      child: ActivityCard(
+        customer: plan.cusNama,
+        date: _formatItemDate(plan.tanggal),
+        address: plan.cusAlamat,
+        isDone: isDone,
+        actions: [
+          if (!isDone)
+            CardActionChip(
+              icon: Icons.directions_run_rounded,
+              label: 'Visit',
+              color: AppColors.success,
+              onTap: () => _openForm(
+                '/visit/tambah',
+                extra: CustomerModel(
+                  kode: plan.cusKode ?? '',
+                  nama: plan.cusNama,
+                  alamat: plan.cusAlamat,
+                ),
+                id: plan.id,
+              ),
+            ),
+          CardActionChip(
+            icon: Icons.edit_rounded,
+            label: 'Edit',
+            onTap: () => _openForm(
+              isDone ? '/visit/edit' : '/visit-plan/edit',
+              extra: plan,
+              id: plan.id,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(authProvider).user;
@@ -549,577 +627,471 @@ class _VisitPlanScreenState extends ConsumerState<VisitPlanScreen> {
           maxWidth: ResponsiveHelper.contentWidth(context),
           child: Column(
             children: [
-              // 1. TOP HEADER PERSIS SCREENSHOT IMAGE 1
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                child: Row(
-                  children: [
-                    // Tombol Back Kiri
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () {
-                        if (context.canPop()) {
-                          context.pop();
-                        } else {
-                          context.go('/');
-                        }
-                      },
-                      child: Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: const Color.fromRGBO(15, 23, 42, 0.08),
-                          ),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color.fromRGBO(15, 23, 42, 0.03),
-                              blurRadius: 6,
-                              offset: Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        alignment: Alignment.center,
-                        child: const Icon(
-                          Icons.chevron_left_rounded,
-                          size: 26,
-                          color: Color(0xFF4F46E5),
-                        ),
-                      ),
-                    ),
-
-                    // Judul & Subjudul Tengah
-                    Expanded(
-                      child: Column(
-                        children: const [
-                          Text(
-                            'Visit Plan',
-                            style: TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.w900,
-                              color: Color(0xFF0F172A),
-                              letterSpacing: -0.3,
-                            ),
-                          ),
-                          SizedBox(height: 2),
-                          Text(
-                            'Rekap rencana kunjungan',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF64748B),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    // Tombol Aksi Kanan: Kirim WA + Reload
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
+              Expanded(
+                child: ScrollAwayList(
+                  // 1. TOP HEADER PERSIS SCREENSHOT IMAGE 1
+                  pinned: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: Row(
                       children: [
-                        Tooltip(
-                          message: 'Kirim Rekap WA',
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: _handleKirimWA,
-                            child: Container(
-                              width: 42,
-                              height: 42,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF22C55E),
-                                borderRadius: BorderRadius.circular(14),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Color.fromRGBO(34, 197, 94, 0.25),
-                                    blurRadius: 8,
-                                    offset: Offset(0, 2),
-                                  ),
-                                ],
+                        // Tombol Back Kiri
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            if (context.canPop()) {
+                              context.pop();
+                            } else {
+                              context.go('/');
+                            }
+                          },
+                          child: Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: const Color.fromRGBO(15, 23, 42, 0.08),
                               ),
-                              alignment: Alignment.center,
-                              child: const Icon(
-                                Icons.call_outlined,
-                                size: 20,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        AppReloadButton(
-                          onTap: _fetchPlans,
-                          isLoading: _isLoading,
-                          tooltip: 'Segarkan data',
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // 2. FILTER CARD CONTAINER PERSIS SCREENSHOT IMAGE 1
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(
-                      color: const Color.fromRGBO(15, 23, 42, 0.08),
-                      width: 1,
-                    ),
-                    boxShadow: AppShadows.softCard,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Baris 1: CABANG & SALES Side-by-Side
-                      Row(
-                        children: [
-                          // Kolom CABANG
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'CABANG',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                    color: Color(0xFF64748B),
-                                    letterSpacing: 0.5,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: isManager ? _showCabangPicker : null,
-                                  child: Container(
-                                    height: 48,
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFF1F5F9),
-                                      borderRadius: BorderRadius.circular(14),
-                                      border: Border.all(
-                                        color: const Color.fromRGBO(
-                                          15,
-                                          23,
-                                          42,
-                                          0.06,
-                                        ),
-                                      ),
-                                    ),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                    ),
-                                    alignment: Alignment.centerLeft,
-                                    child: Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Text(
-                                          _selectedCabang,
-                                          style: const TextStyle(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w800,
-                                            color: Color(0xFF0F172A),
-                                          ),
-                                        ),
-                                        if (isManager)
-                                          const Icon(
-                                            Icons.arrow_drop_down_rounded,
-                                            color: Color(0xFF64748B),
-                                            size: 20,
-                                          ),
-                                      ],
-                                    ),
-                                  ),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color.fromRGBO(15, 23, 42, 0.03),
+                                  blurRadius: 6,
+                                  offset: Offset(0, 2),
                                 ),
                               ],
                             ),
-                          ),
-                          const SizedBox(width: 12),
-
-                          // Kolom SALES
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'SALES',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                    color: Color(0xFF64748B),
-                                    letterSpacing: 0.5,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: isManager ? _showSalesPicker : null,
-                                  child: Container(
-                                    height: 48,
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFF1F5F9),
-                                      borderRadius: BorderRadius.circular(14),
-                                      border: Border.all(
-                                        color: const Color.fromRGBO(
-                                          15,
-                                          23,
-                                          42,
-                                          0.06,
-                                        ),
-                                      ),
-                                    ),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                    ),
-                                    alignment: Alignment.centerLeft,
-                                    child: Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            displayedSalesName,
-                                            style: const TextStyle(
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.w800,
-                                              color: Color(0xFF0F172A),
-                                            ),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                        if (isManager)
-                                          const Icon(
-                                            Icons.arrow_drop_down_rounded,
-                                            color: Color(0xFF64748B),
-                                            size: 20,
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
+                            alignment: Alignment.center,
+                            child: const Icon(
+                              Icons.chevron_left_rounded,
+                              size: 26,
+                              color: Color(0xFF4F46E5),
                             ),
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-
-                      // Baris 2: RENTANG TANGGAL
-                      const Text(
-                        'RENTANG TANGGAL',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFF64748B),
-                          letterSpacing: 0.5,
                         ),
-                      ),
-                      const SizedBox(height: 6),
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: _selectDateRange,
-                        child: Container(
-                          height: 48,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF1F5F9),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: const Color.fromRGBO(15, 23, 42, 0.06),
-                            ),
-                          ),
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceAround,
-                            children: [
+
+                        // Judul & Subjudul Tengah
+                        Expanded(
+                          child: Column(
+                            children: const [
                               Text(
-                                _formatDisplayDate(_startDate),
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w800,
+                                'Visit Plan',
+                                style: TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w900,
                                   color: Color(0xFF0F172A),
+                                  letterSpacing: -0.3,
                                 ),
                               ),
-                              const Icon(
-                                Icons.arrow_forward_rounded,
-                                size: 16,
-                                color: Color(0xFF64748B),
-                              ),
+                              SizedBox(height: 2),
                               Text(
-                                _formatDisplayDate(_endDate),
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w800,
-                                  color: Color(0xFF0F172A),
+                                'Rekap rencana kunjungan',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF64748B),
                                 ),
                               ),
                             ],
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
 
-              // 3. SUB-FILTER ROW ([ ] Belum & Menampilkan: X data)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    // Checkbox Kapsul [ ] Belum
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => setState(() => _onlyBelum = !_onlyBelum),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: _onlyBelum
-                              ? const Color(0xFF4F46E5).withValues(alpha: 0.08)
-                              : Colors.white,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: _onlyBelum
-                                ? const Color(0xFF4F46E5)
-                                : const Color.fromRGBO(15, 23, 42, 0.12),
-                            width: 1.2,
-                          ),
-                        ),
-                        child: Row(
+                        // Tombol Aksi Kanan: Kirim WA + Reload
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Container(
-                              width: 16,
-                              height: 16,
-                              decoration: BoxDecoration(
-                                color: _onlyBelum
-                                    ? const Color(0xFF4F46E5)
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(4),
-                                border: Border.all(
-                                  color: _onlyBelum
-                                      ? const Color(0xFF4F46E5)
-                                      : const Color(0xFF94A3B8),
-                                  width: 1.5,
+                            Tooltip(
+                              message: 'Kirim Rekap WA',
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: _handleKirimWA,
+                                child: Container(
+                                  width: 42,
+                                  height: 42,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF22C55E),
+                                    borderRadius: BorderRadius.circular(14),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Color.fromRGBO(
+                                          34,
+                                          197,
+                                          94,
+                                          0.25,
+                                        ),
+                                        blurRadius: 8,
+                                        offset: Offset(0, 2),
+                                      ),
+                                    ],
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: const Icon(
+                                    Icons.call_outlined,
+                                    size: 20,
+                                    color: Colors.white,
+                                  ),
                                 ),
                               ),
-                              alignment: Alignment.center,
-                              child: _onlyBelum
-                                  ? const Icon(
-                                      Icons.check,
-                                      size: 11,
-                                      color: Colors.white,
-                                    )
-                                  : null,
                             ),
                             const SizedBox(width: 8),
-                            Text(
-                              'Belum',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w800,
-                                color: _onlyBelum
-                                    ? const Color(0xFF4F46E5)
-                                    : const Color(0xFF475569),
-                              ),
+                            AppReloadButton(
+                              onTap: _fetchPlans,
+                              isLoading: _isLoading,
+                              tooltip: 'Segarkan data',
                             ),
                           ],
                         ),
-                      ),
+                      ],
                     ),
-
-                    // Teks Menampilkan: X data
-                    Text(
-                      _isLoading
-                          ? 'Memuat data...'
-                          : 'Menampilkan: ${filteredPlans.length} data',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF0F172A),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
-              const Divider(height: 1, color: Color(0xFFE2E8F0)),
-
-              // 4. CONTENT LIST / EMPTY STATE
-              Expanded(
-                child: _isLoading
-                    ? const Center(
-                        child: CircularProgressIndicator(
-                          color: Color(0xFF4F46E5),
-                        ),
-                      )
-                    : filteredPlans.isEmpty
-                    ? const Center(
-                        child: Text(
-                          'Data visit plan tidak ditemukan.',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF64748B),
+                  ),
+                  header: [
+                    const SizedBox(height: 4),
+                    // 2. FILTER CARD CONTAINER PERSIS SCREENSHOT IMAGE 1
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Container(
+                        padding: const EdgeInsets.all(18),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(24),
+                          border: Border.all(
+                            color: const Color.fromRGBO(15, 23, 42, 0.08),
+                            width: 1,
                           ),
+                          boxShadow: AppShadows.softCard,
                         ),
-                      )
-                    : RefreshIndicator(
-                        color: const Color(0xFF4F46E5),
-                        onRefresh: _fetchPlans,
-                        child: NotificationListener<UserScrollNotification>(
-                          onNotification: (notification) {
-                            if (_selectedPlan != null) {
-                              setState(() => _selectedPlan = null);
-                            }
-                            return false;
-                          },
-                          child: ListView.separated(
-                            controller: _scrollController,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 12,
-                            ),
-                            itemCount: filteredPlans.length,
-                            separatorBuilder: (ctx, i) =>
-                                const SizedBox(height: 10),
-                            itemBuilder: (context, index) {
-                              final plan = filteredPlans[index];
-                              final isDone = plan.realisasi == 'Y';
-                              final isSelected = _selectedPlan?.id == plan.id;
-
-                              return GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () {
-                                  setState(() {
-                                    if (_selectedPlan?.id == plan.id) {
-                                      _selectedPlan = null;
-                                    } else {
-                                      _selectedPlan = plan;
-                                    }
-                                  });
-                                },
-                                child: Container(
-                                  padding: const EdgeInsets.all(14),
-                                  decoration: BoxDecoration(
-                                    color: isSelected
-                                        ? const Color(0xFFF4F4FD)
-                                        : Colors.white,
-                                    borderRadius: BorderRadius.circular(16),
-                                    border: Border.all(
-                                      color: isSelected
-                                          ? const Color(0xFF4F46E5)
-                                          : const Color.fromRGBO(
-                                              15,
-                                              23,
-                                              42,
-                                              0.08,
-                                            ),
-                                      width: isSelected ? 1.5 : 1.0,
-                                    ),
-                                    boxShadow: AppShadows.softCard,
-                                  ),
-                                  child: Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // Baris 1: CABANG & SALES Side-by-Side
+                            Row(
+                              children: [
+                                // Kolom CABANG
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              plan.cusNama,
-                                              style: const TextStyle(
-                                                fontSize: 15,
-                                                fontWeight: FontWeight.w800,
-                                                color: Color(0xFF0F172A),
-                                              ),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                            const SizedBox(height: 4),
-                                            Row(
-                                              children: [
-                                                const Icon(
-                                                  Icons.calendar_today_rounded,
-                                                  size: 13,
-                                                  color: Color(0xFF00B4D8),
-                                                ),
-                                                const SizedBox(width: 4),
-                                                Text(
-                                                  _formatItemDate(plan.tanggal),
-                                                  style: const TextStyle(
-                                                    fontSize: 12,
-                                                    color: Color(0xFF64748B),
-                                                    fontWeight: FontWeight.w500,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                            if (plan.cusAlamat.isNotEmpty) ...[
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                plan.cusAlamat,
-                                                style: const TextStyle(
-                                                  fontSize: 11.5,
-                                                  color: Color(0xFF94A3B8),
-                                                ),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                            ],
-                                          ],
+                                      const Text(
+                                        'CABANG',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(0xFF64748B),
+                                          letterSpacing: 0.5,
                                         ),
                                       ),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 4,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: isDone
-                                              ? const Color(
-                                                  0xFF10B981,
-                                                ).withValues(alpha: 0.1)
-                                              : const Color(0xFFF1F5F9),
-                                          borderRadius: BorderRadius.circular(
-                                            8,
+                                      const SizedBox(height: 6),
+                                      GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onTap: isManager
+                                            ? _showCabangPicker
+                                            : null,
+                                        child: Container(
+                                          height: 48,
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFF1F5F9),
+                                            borderRadius: BorderRadius.circular(
+                                              14,
+                                            ),
+                                            border: Border.all(
+                                              color: const Color.fromRGBO(
+                                                15,
+                                                23,
+                                                42,
+                                                0.06,
+                                              ),
+                                            ),
                                           ),
-                                        ),
-                                        child: Text(
-                                          isDone ? 'DONE' : 'BELUM',
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w900,
-                                            color: isDone
-                                                ? const Color(0xFF10B981)
-                                                : const Color(0xFF64748B),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 14,
+                                          ),
+                                          alignment: Alignment.centerLeft,
+                                          child: Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  _selectedCabang,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    fontSize: 14,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: Color(0xFF0F172A),
+                                                  ),
+                                                ),
+                                              ),
+                                              if (isManager)
+                                                const Icon(
+                                                  Icons.arrow_drop_down_rounded,
+                                                  color: Color(0xFF64748B),
+                                                  size: 20,
+                                                ),
+                                            ],
                                           ),
                                         ),
                                       ),
                                     ],
                                   ),
                                 ),
-                              );
-                            },
-                          ),
+                                const SizedBox(width: 12),
+
+                                // Kolom SALES
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'SALES',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(0xFF64748B),
+                                          letterSpacing: 0.5,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onTap: isManager
+                                            ? _showSalesPicker
+                                            : null,
+                                        child: Container(
+                                          height: 48,
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFF1F5F9),
+                                            borderRadius: BorderRadius.circular(
+                                              14,
+                                            ),
+                                            border: Border.all(
+                                              color: const Color.fromRGBO(
+                                                15,
+                                                23,
+                                                42,
+                                                0.06,
+                                              ),
+                                            ),
+                                          ),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 14,
+                                          ),
+                                          alignment: Alignment.centerLeft,
+                                          child: Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  displayedSalesName,
+                                                  style: const TextStyle(
+                                                    fontSize: 14,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: Color(0xFF0F172A),
+                                                  ),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                              ),
+                                              if (isManager)
+                                                const Icon(
+                                                  Icons.arrow_drop_down_rounded,
+                                                  color: Color(0xFF64748B),
+                                                  size: 20,
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 14),
+
+                            // Baris 2: RENTANG TANGGAL
+                            const Text(
+                              'RENTANG TANGGAL',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF64748B),
+                                letterSpacing: 0.5,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: _selectDateRange,
+                              child: Container(
+                                height: 48,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF1F5F9),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: const Color.fromRGBO(
+                                      15,
+                                      23,
+                                      42,
+                                      0.06,
+                                    ),
+                                  ),
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                ),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceAround,
+                                  children: [
+                                    Flexible(
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(
+                                          _formatDisplayDate(_startDate),
+                                          style: const TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w800,
+                                            color: Color(0xFF0F172A),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const Icon(
+                                      Icons.arrow_forward_rounded,
+                                      size: 16,
+                                      color: Color(0xFF64748B),
+                                    ),
+                                    Flexible(
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(
+                                          _formatDisplayDate(_endDate),
+                                          style: const TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w800,
+                                            color: Color(0xFF0F172A),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-              ),
+                    ),
+                    const SizedBox(height: 14),
+                    // 3. SUB-FILTER ROW ([ ] Belum & Menampilkan: X data)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          // Checkbox Kapsul [ ] Belum
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () =>
+                                setState(() => _onlyBelum = !_onlyBelum),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: _onlyBelum
+                                    ? const Color(
+                                        0xFF4F46E5,
+                                      ).withValues(alpha: 0.08)
+                                    : Colors.white,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: _onlyBelum
+                                      ? const Color(0xFF4F46E5)
+                                      : const Color.fromRGBO(15, 23, 42, 0.12),
+                                  width: 1.2,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 16,
+                                    height: 16,
+                                    decoration: BoxDecoration(
+                                      color: _onlyBelum
+                                          ? const Color(0xFF4F46E5)
+                                          : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(4),
+                                      border: Border.all(
+                                        color: _onlyBelum
+                                            ? const Color(0xFF4F46E5)
+                                            : const Color(0xFF94A3B8),
+                                        width: 1.5,
+                                      ),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: _onlyBelum
+                                        ? const Icon(
+                                            Icons.check,
+                                            size: 11,
+                                            color: Colors.white,
+                                          )
+                                        : null,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    'Belum',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w800,
+                                      color: _onlyBelum
+                                          ? const Color(0xFF4F46E5)
+                                          : const Color(0xFF475569),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
 
+                          // Teks Menampilkan: X data
+                          Flexible(
+                            child: Text(
+                              _isLoading
+                                  ? 'Memuat data...'
+                                  : 'Menampilkan: ${filteredPlans.length} data',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF0F172A),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  isLoading: _isLoading,
+                  error: loadError,
+                  isEmpty: filteredPlans.isEmpty,
+                  emptyText: 'Data visit plan tidak ditemukan.',
+                  sliver: ResponsiveCardSliver(
+                    itemCount: filteredPlans.length,
+                    horizontalPadding: 16,
+                    itemBuilder: (context, index) =>
+                        _buildCard(filteredPlans[index]),
+                  ),
+                  onRefresh: () => _refresh(),
+                ),
+              ),
               // 5. BOTTOM FIXED ACTION BAR (Jika Bukan Manager)
               if (!isManager)
                 Container(
@@ -1146,7 +1118,7 @@ class _VisitPlanScreenState extends ConsumerState<VisitPlanScreen> {
                         final refresh = await context.push<bool>(
                           '/visit-plan/tambah',
                         );
-                        if (refresh == true) _fetchPlans();
+                        if (refresh == true) _fetchPlans(silent: true);
                       },
                       child: const Text(
                         '+ Tambah',
@@ -1162,80 +1134,6 @@ class _VisitPlanScreenState extends ConsumerState<VisitPlanScreen> {
           ),
         ),
       ),
-      // Floating Action Buttons ala React Native saat item dipilih
-      floatingActionButton: (_selectedPlan != null)
-          ? Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                // FAB Visit muncul jika item belum terealisasi
-                if (_selectedPlan!.realisasi != 'Y') ...[
-                  FloatingActionButton.extended(
-                    heroTag: 'fab_vp_visit',
-                    backgroundColor: const Color(0xFF10B981),
-                    elevation: 4,
-                    onPressed: () async {
-                      final plan = _selectedPlan!;
-                      setState(() => _selectedPlan = null);
-                      final cust = CustomerModel(
-                        kode: plan.cusKode ?? '',
-                        nama: plan.cusNama,
-                        alamat: plan.cusAlamat,
-                      );
-                      final refresh = await context.push<bool>(
-                        '/visit/tambah',
-                        extra: cust,
-                      );
-                      if (refresh == true) _fetchPlans();
-                    },
-                    icon: const Icon(
-                      Icons.directions_run_rounded,
-                      color: Colors.white,
-                      size: 18,
-                    ),
-                    label: const Text(
-                      'Visit',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                ],
-                // FAB Edit
-                FloatingActionButton.extended(
-                  heroTag: 'fab_vp_edit',
-                  backgroundColor: const Color(0xFF4F46E5),
-                  elevation: 4,
-                  onPressed: () async {
-                    final plan = _selectedPlan!;
-                    setState(() => _selectedPlan = null);
-                    final isDone = plan.realisasi == 'Y';
-                    final refresh = await context.push<bool>(
-                      isDone ? '/visit/edit' : '/visit-plan/edit',
-                      extra: plan,
-                    );
-                    if (refresh == true) _fetchPlans();
-                  },
-                  icon: const Icon(
-                    Icons.edit_rounded,
-                    color: Colors.white,
-                    size: 18,
-                  ),
-                  label: const Text(
-                    'Edit',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 13,
-                    ),
-                  ),
-                ),
-              ],
-            )
-          : null,
     );
   }
 }

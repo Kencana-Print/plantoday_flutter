@@ -3,12 +3,10 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plantoday_flutter/models/map_model.dart';
-import 'package:plantoday_flutter/models/mutation_result.dart';
 import 'package:plantoday_flutter/models/sales_order_model.dart';
 import 'package:plantoday_flutter/models/user_model.dart';
 import 'package:plantoday_flutter/providers/auth_provider.dart';
 import 'package:plantoday_flutter/repositories/map_repository.dart';
-import 'package:plantoday_flutter/repositories/penawaran_repository.dart';
 import 'package:plantoday_flutter/repositories/sales_order_repository.dart';
 import 'package:plantoday_flutter/screens/map/map_detail_screen.dart';
 import 'package:plantoday_flutter/screens/sales_order/sales_order_detail_screen.dart';
@@ -36,18 +34,6 @@ class _FakeMapRepository implements MapRepository {
 }
 
 class _FakeSoRepository implements SalesOrderRepository {
-  String? closeAlasan;
-
-  @override
-  Future<MutationResult> toggleClose(
-    String nomor, {
-    required bool isClose,
-    String alasan = '',
-  }) async {
-    closeAlasan = alasan;
-    return MutationResult.failure(message: 'stop');
-  }
-
   @override
   Future<SalesOrderDetailData?> getDetail(String nomor) async =>
       SalesOrderDetailData.fromJson({
@@ -67,17 +53,6 @@ class _FakeSoRepository implements SalesOrderRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _FakePenawaranRepository implements PenawaranRepository {
-  @override
-  Future<List<Map<String, String>>> getMasterPenawaranBatal() async => [
-    {'kode': 'HARGA', 'nama': 'HARGA'},
-    {'kode': 'HARGA', 'nama': 'HARGA'},
-  ];
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 class _FakeManagerAuth extends AuthNotifier {
   @override
   AuthState build() => AuthState(
@@ -85,12 +60,7 @@ class _FakeManagerAuth extends AuthNotifier {
   );
 }
 
-Future<void> _pump(
-  WidgetTester tester,
-  Widget screen,
-  double width, {
-  _FakeSoRepository? soRepo,
-}) async {
+Future<void> _pump(WidgetTester tester, Widget screen, double width) async {
   tester.view.physicalSize = Size(width, 800);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -99,12 +69,7 @@ Future<void> _pump(
     ProviderScope(
       overrides: [
         mapRepositoryProvider.overrideWithValue(_FakeMapRepository()),
-        penawaranRepositoryProvider.overrideWithValue(
-          _FakePenawaranRepository(),
-        ),
-        salesOrderRepositoryProvider.overrideWithValue(
-          soRepo ?? _FakeSoRepository(),
-        ),
+        salesOrderRepositoryProvider.overrideWithValue(_FakeSoRepository()),
         authProvider.overrideWith(_FakeManagerAuth.new),
       ],
       child: MaterialApp(home: screen),
@@ -146,36 +111,12 @@ void main() {
       await _pump(tester, const SalesOrderDetailScreen(nomor: 'SO/1'), width);
 
       expect(find.text('Edit SO'), findsOneWidget);
+      expect(find.text('Close'), findsNothing);
+      expect(find.text('Open'), findsNothing);
       await _scrollTo(tester, find.text('MAP/2026/0001'));
       await _scrollTo(tester, find.text('60'));
       await _scrollTo(tester, find.text('Toko A'));
       await _scrollTo(tester, find.text('Desain Produk'));
     });
   }
-
-  testWidgets('close SO wajib memilih alasan', (tester) async {
-    final repo = _FakeSoRepository();
-    await _pump(
-      tester,
-      const SalesOrderDetailScreen(nomor: 'SO/1'),
-      360,
-      soRepo: repo,
-    );
-    await tester.tap(find.text('Close'));
-    await tester.pumpAndSettle();
-
-    final confirm = find.widgetWithText(ElevatedButton, 'Close');
-    await tester.tap(confirm);
-    await tester.pumpAndSettle();
-    expect(repo.closeAlasan, isNull);
-
-    await tester.tap(find.byType(DropdownButtonFormField<String>));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('HARGA').last);
-    await tester.pumpAndSettle();
-    await tester.tap(confirm);
-    await tester.pump();
-    expect(repo.closeAlasan, 'HARGA');
-    await tester.pumpAndSettle(const Duration(seconds: 5));
-  });
 }

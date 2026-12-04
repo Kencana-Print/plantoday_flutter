@@ -100,7 +100,13 @@ class DetailScaffold extends StatelessWidget {
             maxWidth: ResponsiveHelper.formWidth(context),
             child: Column(
               children: [
-                _buildHeader(context),
+                DetailHeader(
+                  title: title,
+                  subtitle: nomor,
+                  fallbackRoute: fallbackRoute,
+                  isLoading: isLoading,
+                  onReload: onReload,
+                ),
                 Expanded(child: _buildBody(context)),
                 if (isReady && bottomBuilder != null) bottomBuilder!(context),
               ],
@@ -111,7 +117,50 @@ class DetailScaffold extends StatelessWidget {
     );
   }
 
-  Widget _buildHeader(BuildContext context) {
+  Widget _buildBody(BuildContext context) {
+    if (isLoading) {
+      return const Center(
+        child: CircularProgressIndicator(color: AppColors.primary),
+      );
+    }
+    if (errorMessage != null) {
+      return DetailLoadError(message: errorMessage!, onRetry: onReload);
+    }
+
+    final children = childrenBuilder(context);
+    return RefreshIndicator(
+      onRefresh: onReload,
+      color: AppColors.primary,
+      child: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+        itemCount: children.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
+        itemBuilder: (_, index) => children[index],
+      ),
+    );
+  }
+}
+
+/// Baris judul layar detail: kembali, judul, dan muat ulang.
+class DetailHeader extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final String fallbackRoute;
+  final bool isLoading;
+  final Future<void> Function() onReload;
+
+  const DetailHeader({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.fallbackRoute,
+    required this.isLoading,
+    required this.onReload,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
       child: Row(
@@ -160,7 +209,7 @@ class DetailScaffold extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  nomor,
+                  subtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
@@ -179,22 +228,28 @@ class DetailScaffold extends StatelessWidget {
       ),
     );
   }
+}
 
-  Widget _buildBody(BuildContext context) {
-    if (isLoading) {
-      return const Center(
-        child: CircularProgressIndicator(color: AppColors.primary),
-      );
-    }
-    if (errorMessage != null) {
-      return Center(
+class DetailLoadError extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+
+  const DetailLoadError({
+    super.key,
+    required this.message,
+    required this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                errorMessage!,
+                message,
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontSize: 13,
@@ -206,27 +261,13 @@ class DetailScaffold extends StatelessWidget {
               AppButton(
                 text: 'Coba Lagi',
                 variant: ButtonVariant.primary,
-                onPressed: onReload,
+                onPressed: onRetry,
                 width: 140,
               ),
             ],
           ),
         ),
       );
-    }
-
-    final children = childrenBuilder(context);
-    return RefreshIndicator(
-      onRefresh: onReload,
-      color: AppColors.primary,
-      child: ListView.separated(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-        itemCount: children.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 12),
-        itemBuilder: (_, index) => children[index],
-      ),
-    );
   }
 }
 
@@ -907,17 +948,15 @@ void showDetailImageZoom(BuildContext context, String imageUrl, String title) {
   );
 }
 
-/// Bar aksi bawah: satu aksi utama, lalu aksi pendukung di baris kedua.
+/// Bar aksi bawah berisi aksi utama.
 /// Jika [blockedReason] terisi, keterangannya tampil menggantikan aksi utama.
 class DetailBottomBar extends StatelessWidget {
   final DetailActionButton primary;
   final String? blockedReason;
-  final List<DetailActionButton> secondary;
 
   const DetailBottomBar({
     super.key,
     required this.primary,
-    this.secondary = const [],
     this.blockedReason,
   });
 
@@ -945,15 +984,6 @@ class DetailBottomBar extends StatelessWidget {
                 color: AppColors.muted,
               ),
             ),
-          if (secondary.isNotEmpty) const SizedBox(height: 8),
-          Row(
-            children: [
-              for (final (index, button) in secondary.indexed) ...[
-                if (index > 0) const SizedBox(width: 8),
-                Expanded(child: button),
-              ],
-            ],
-          ),
         ],
       ),
     );
@@ -1011,82 +1041,6 @@ class DetailActionButton extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// Dialog konfirmasi layar detail.
-class DetailDialog extends StatelessWidget {
-  final String title;
-  final String? message;
-  final TextEditingController? controller;
-  final String? fieldHint;
-  final String confirmText;
-
-  /// Isian khusus selain teks bebas, misalnya dropdown.
-  final Widget? field;
-
-  /// Null menonaktifkan tombol konfirmasi.
-  final VoidCallback? onConfirm;
-
-  const DetailDialog({
-    super.key,
-    required this.title,
-    required this.confirmText,
-    required this.onConfirm,
-    this.message,
-    this.controller,
-    this.fieldHint,
-    this.field,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      scrollable: true,
-      backgroundColor: AppColors.card,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      title: Text(
-        title,
-        style: const TextStyle(
-          fontSize: 18,
-          fontWeight: FontWeight.w900,
-          color: AppColors.ink,
-        ),
-      ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (message != null)
-            Text(
-              message!,
-              style: const TextStyle(fontSize: 13, color: AppColors.muted),
-            ),
-          if (message != null && controller != null) const SizedBox(height: 14),
-          if (controller != null)
-            TextField(
-              controller: controller,
-              maxLines: 3,
-              style: const TextStyle(fontSize: 13),
-              decoration: InputDecoration(hintText: fieldHint),
-            ),
-          if (field != null) ...[const SizedBox(height: 14), field!],
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text(
-            'Batal',
-            style: TextStyle(
-              color: AppColors.muted,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-        ElevatedButton(onPressed: onConfirm, child: Text(confirmText)),
-      ],
     );
   }
 }

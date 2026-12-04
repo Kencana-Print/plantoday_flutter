@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/network/api_client.dart';
 import '../models/invoice_jatuh_tempo_model.dart';
 import '../providers/auth_provider.dart';
+import '../core/network/load_failure.dart';
 
 final invoiceJatuhTempoRepositoryProvider = Provider<InvoiceJatuhTempoRepository>((ref) {
   final api = ref.watch(apiClientProvider);
@@ -60,7 +61,7 @@ class InvoiceJatuhTempoRepository {
       return const InvoiceJatuhTempoResult();
     } catch (e, st) {
       debugPrint('[InvoiceJatuhTempoRepository] Error fetching invoices: $e\n$st');
-      return const InvoiceJatuhTempoResult();
+      throw LoadFailure.from(e);
     }
   }
 }

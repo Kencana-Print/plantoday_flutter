@@ -9,10 +9,25 @@ import '../../widgets/app_date_range_picker_modal.dart';
 import '../../widgets/ui/app_card.dart';
 import '../../widgets/ui/segmented_bar.dart';
 import '../../widgets/app_reload_button.dart';
+import '../../widgets/ui/app_badge.dart';
+import '../../widgets/ui/document_list.dart';
+import '../../widgets/ui/recent_highlight.dart';
+import '../../widgets/ui/scroll_away_list.dart';
+import '../../widgets/ui/list_load_failure.dart';
 
 const _kShortMonths = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-  'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'Mei',
+  'Jun',
+  'Jul',
+  'Agu',
+  'Sep',
+  'Okt',
+  'Nov',
+  'Des',
 ];
 
 class TrackingSpkScreen extends ConsumerStatefulWidget {
@@ -22,11 +37,16 @@ class TrackingSpkScreen extends ConsumerStatefulWidget {
   ConsumerState<TrackingSpkScreen> createState() => _TrackingSpkScreenState();
 }
 
-class _TrackingSpkScreenState extends ConsumerState<TrackingSpkScreen> {
+class _TrackingSpkScreenState extends ConsumerState<TrackingSpkScreen>
+    with ListLoadFailure {
   final _searchController = TextEditingController();
 
   DateTime _startDate = DateTime(DateTime.now().year, DateTime.now().month, 1);
-  DateTime _endDate = DateTime(DateTime.now().year, DateTime.now().month + 1, 0);
+  DateTime _endDate = DateTime(
+    DateTime.now().year,
+    DateTime.now().month + 1,
+    0,
+  );
 
   List<TrackingSpkListItem> _items = [];
   bool _isLoading = false;
@@ -80,21 +100,45 @@ class _TrackingSpkScreenState extends ConsumerState<TrackingSpkScreen> {
     }
   }
 
-  Future<void> _fetchData([String? query]) async {
-    setState(() => _isLoading = true);
+  /// Kartu yang terakhir dibuka atau ditutup, untuk ditandai pada daftar.
+  String? _lastViewed;
+
+  /// Menandai permintaan terbaru agar balasan lama yang telat tidak menimpa.
+  int _fetchSeq = 0;
+
+  /// [silent] memuat ulang tanpa spinner, sehingga posisi gulir bertahan.
+  Future<void> _fetchData({String? query, bool silent = false}) async {
+    if (!mounted) return;
+    final seq = ++_fetchSeq;
+    final list = _items;
+    if (!silent || list.isEmpty) setState(() => _isLoading = true);
 
     final repo = ref.read(trackingRepositoryProvider);
-    final results = await repo.getTrackingSpkList(
-      startDate: _formatYmd(_startDate),
-      endDate: _formatYmd(_endDate),
-      search: query ?? _searchController.text.trim(),
-    );
+    try {
+      final results = await repo.getTrackingSpkList(
+        startDate: _formatYmd(_startDate),
+        endDate: _formatYmd(_endDate),
+        search: query ?? _searchController.text.trim(),
+      );
 
-    if (mounted) {
-      setState(() {
-        _items = results;
-        _isLoading = false;
-      });
+      if (mounted && seq == _fetchSeq) {
+        setState(() {
+          _items = results;
+          _isLoading = false;
+          loadError = null;
+        });
+      }
+    } catch (e) {
+      if (!mounted || seq != _fetchSeq) return;
+      showLoadFailure(
+        e,
+        // Spinner masih tampil berarti belum ada data sah untuk filter ini.
+        keepData: silent && !_isLoading,
+        clear: () {
+          _items = [];
+          _isLoading = false;
+        },
+      );
     }
   }
 
@@ -116,13 +160,14 @@ class _TrackingSpkScreenState extends ConsumerState<TrackingSpkScreen> {
 
   // Hitung jumlah item berdasarkan realisasi order (Persis React Native)
   int get _belumCount => _items.where((it) => it.realisasiTotal < 0.01).length;
-  int get _sudahCount =>
-      _items.where((it) => it.realisasiTotal >= (it.qty - 0.01) && it.qty > 0).length;
+  int get _sudahCount => _items
+      .where((it) => it.realisasiTotal >= (it.qty - 0.01) && it.qty > 0)
+      .length;
   int get _prosesCount => _items.where((it) {
-        final r = it.realisasiTotal;
-        final q = it.qty;
-        return r >= 0.01 && r < (q - 0.01);
-      }).length;
+    final r = it.realisasiTotal;
+    final q = it.qty;
+    return r >= 0.01 && r < (q - 0.01);
+  }).length;
 
   List<TrackingSpkListItem> get _filteredItems {
     return _items.where((item) {
@@ -153,98 +198,99 @@ class _TrackingSpkScreenState extends ConsumerState<TrackingSpkScreen> {
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final isDesktop = ResponsiveHelper.isDesktop(context);
-            final isTablet = ResponsiveHelper.isTablet(context);
-            final horizontalPadding = ResponsiveHelper.horizontalPadding(context);
+            final horizontalPadding = ResponsiveHelper.horizontalPadding(
+              context,
+            );
             final maxContainerWidth = ResponsiveHelper.contentWidth(context);
 
             return Center(
               child: ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: maxContainerWidth),
-                child: Column(
-                  children: [
-                    // 1. TOP HEADER (Persis React Native)
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        horizontalPadding,
-                        12,
-                        horizontalPadding,
-                        0,
-                      ),
-                      child: Row(
-                        children: [
-                          GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () {
-                              if (context.canPop()) {
-                                context.pop();
-                              } else {
-                                context.go('/home');
-                              }
-                            },
-                            child: Container(
-                              width: 42,
-                              height: 42,
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: const Color.fromRGBO(15, 23, 42, 0.08),
-                                ),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Color.fromRGBO(15, 23, 42, 0.03),
-                                    blurRadius: 6,
-                                    offset: Offset(0, 2),
-                                  ),
-                                ],
+                child: ScrollAwayList(
+                  // 1. TOP HEADER (Persis React Native)
+                  pinned: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontalPadding,
+                      12,
+                      horizontalPadding,
+                      0,
+                    ),
+                    child: Row(
+                      children: [
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            if (context.canPop()) {
+                              context.pop();
+                            } else {
+                              context.go('/home');
+                            }
+                          },
+                          child: Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: const Color.fromRGBO(15, 23, 42, 0.08),
                               ),
-                              alignment: Alignment.center,
-                              child: const Icon(
-                                Icons.chevron_left_rounded,
-                                size: 26,
-                                color: Color(0xFF4F46E5),
-                              ),
-                            ),
-                          ),
-                          Expanded(
-                            child: Column(
-                              children: [
-                                const Text(
-                                  'Tracking SPK',
-                                  style: TextStyle(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w900,
-                                    color: Color(0xFF0F172A),
-                                    letterSpacing: -0.3,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Periode ${_formatDisplayDate(_startDate)} - ${_formatDisplayDate(_endDate)}',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFF64748B),
-                                  ),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color.fromRGBO(15, 23, 42, 0.03),
+                                  blurRadius: 6,
+                                  offset: Offset(0, 2),
                                 ),
                               ],
                             ),
+                            alignment: Alignment.center,
+                            child: const Icon(
+                              Icons.chevron_left_rounded,
+                              size: 26,
+                              color: Color(0xFF4F46E5),
+                            ),
                           ),
-                          AppReloadButton(
-                            onTap: () => _fetchData(),
-                            isLoading: _isLoading,
-                            tooltip: 'Segarkan data',
+                        ),
+                        Expanded(
+                          child: Column(
+                            children: [
+                              const Text(
+                                'Tracking SPK',
+                                style: TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF0F172A),
+                                  letterSpacing: -0.3,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Periode ${_formatDisplayDate(_startDate)} - ${_formatDisplayDate(_endDate)}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
+                        ),
+                        AppReloadButton(
+                          onTap: () => _fetchData(),
+                          isLoading: _isLoading,
+                          tooltip: 'Segarkan data',
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 14),
+                  ),
+                  header: [
+                    const SizedBox(height: 4),
 
                     // 2. SEARCH & FILTER CARD (Persis React Native)
                     Padding(
-                      padding:
-                          EdgeInsets.symmetric(horizontal: horizontalPadding),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: horizontalPadding,
+                      ),
                       child: Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
@@ -268,11 +314,16 @@ class _TrackingSpkScreenState extends ConsumerState<TrackingSpkScreen> {
                                   borderRadius: BorderRadius.circular(12),
                                   border: Border.all(
                                     color: const Color.fromRGBO(
-                                        15, 23, 42, 0.08),
+                                      15,
+                                      23,
+                                      42,
+                                      0.08,
+                                    ),
                                   ),
                                 ),
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 12),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
                                 child: Row(
                                   children: [
                                     Expanded(
@@ -289,8 +340,9 @@ class _TrackingSpkScreenState extends ConsumerState<TrackingSpkScreen> {
                                       ),
                                     ),
                                     const Padding(
-                                      padding:
-                                          EdgeInsets.symmetric(horizontal: 6),
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                      ),
                                       child: Icon(
                                         Icons.arrow_forward_rounded,
                                         size: 14,
@@ -326,13 +378,17 @@ class _TrackingSpkScreenState extends ConsumerState<TrackingSpkScreen> {
                                   color: const Color.fromRGBO(15, 23, 42, 0.06),
                                 ),
                               ),
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 12),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
                               alignment: Alignment.center,
                               child: Row(
                                 children: [
-                                  const Icon(Icons.search_rounded,
-                                      size: 18, color: Color(0xFF64748B)),
+                                  const Icon(
+                                    Icons.search_rounded,
+                                    size: 18,
+                                    color: Color(0xFF64748B),
+                                  ),
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: TextField(
@@ -351,11 +407,14 @@ class _TrackingSpkScreenState extends ConsumerState<TrackingSpkScreen> {
                                           fontWeight: FontWeight.w500,
                                         ),
                                         border: InputBorder.none,
+                                        filled: false,
+                                        enabledBorder: InputBorder.none,
+                                        focusedBorder: InputBorder.none,
                                         isDense: true,
                                         contentPadding: EdgeInsets.zero,
                                       ),
                                       onChanged: (_) => setState(() {}),
-                                      onSubmitted: (q) => _fetchData(q),
+                                      onSubmitted: (q) => _fetchData(query: q),
                                     ),
                                   ),
                                   if (_searchController.text.isNotEmpty)
@@ -363,7 +422,7 @@ class _TrackingSpkScreenState extends ConsumerState<TrackingSpkScreen> {
                                       behavior: HitTestBehavior.opaque,
                                       onTap: () {
                                         _searchController.clear();
-                                        _fetchData('');
+                                        _fetchData(query: '');
                                       },
                                       child: const Icon(
                                         Icons.close_rounded,
@@ -404,21 +463,29 @@ class _TrackingSpkScreenState extends ConsumerState<TrackingSpkScreen> {
                                       onTap: () =>
                                           setState(() => _selectedStatus = key),
                                       child: AnimatedContainer(
-                                        duration:
-                                            const Duration(milliseconds: 180),
+                                        duration: const Duration(
+                                          milliseconds: 180,
+                                        ),
                                         padding: const EdgeInsets.symmetric(
-                                            horizontal: 12, vertical: 7),
+                                          horizontal: 12,
+                                          vertical: 7,
+                                        ),
                                         decoration: BoxDecoration(
                                           color: isActive
                                               ? const Color(0xFFEEF2FF)
                                               : Colors.white,
-                                          borderRadius:
-                                              BorderRadius.circular(10),
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
                                           border: Border.all(
                                             color: isActive
                                                 ? const Color(0xFF4F46E5)
                                                 : const Color.fromRGBO(
-                                                    15, 23, 42, 0.08),
+                                                    15,
+                                                    23,
+                                                    42,
+                                                    0.08,
+                                                  ),
                                             width: isActive ? 1.4 : 1.0,
                                           ),
                                         ),
@@ -472,66 +539,18 @@ class _TrackingSpkScreenState extends ConsumerState<TrackingSpkScreen> {
                       ),
                     ),
                     const SizedBox(height: 10),
-
-                    // 3. DAFTAR KARTU ACCORDION TRACKING SPK
-                    Expanded(
-                      child: _isLoading
-                          ? const Center(
-                              child: CircularProgressIndicator(
-                                color: Color(0xFF4F46E5),
-                              ),
-                            )
-                          : displayList.isEmpty
-                              ? const Center(
-                                  child: Text(
-                                    'Data tracking SPK tidak ditemukan.',
-                                    style: TextStyle(
-                                      color: Color(0xFF64748B),
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                )
-                              : RefreshIndicator(
-                                  color: const Color(0xFF4F46E5),
-                                  onRefresh: () => _fetchData(),
-                                  child: isDesktop || isTablet
-                                      ? _buildAdaptiveGrid(
-                                          items: displayList,
-                                          horizontalPadding: horizontalPadding,
-                                        )
-                                      : ListView.separated(
-                                          padding: EdgeInsets.symmetric(
-                                            horizontal: horizontalPadding,
-                                            vertical: 6,
-                                          ),
-                                          itemCount: displayList.length,
-                                          separatorBuilder: (_, _) =>
-                                              const SizedBox(height: 12),
-                                          itemBuilder: (context, index) {
-                                            final item = displayList[index];
-                                            final key =
-                                                '${item.noSpk}-${item.tanggalSpk}-$index';
-                                            final isOpened =
-                                                _openedItemKeys.contains(key);
-
-                                            return _TrackingSpkRowCard(
-                                              item: item,
-                                              isOpened: isOpened,
-                                              onToggle: () {
-                                                setState(() {
-                                                  if (isOpened) {
-                                                    _openedItemKeys.remove(key);
-                                                  } else {
-                                                    _openedItemKeys.add(key);
-                                                  }
-                                                });
-                                              },
-                                            );
-                                          },
-                                        ),
-                                ),
-                    ),
                   ],
+                  isLoading: _isLoading,
+                  error: loadError,
+                  isEmpty: displayList.isEmpty,
+                  emptyText: 'Data tracking SPK tidak ditemukan.',
+                  sliver: ResponsiveColumnsSliver(
+                    itemCount: displayList.length,
+                    horizontalPadding: horizontalPadding,
+                    itemBuilder: (context, index) =>
+                        _buildCard(displayList[index], index),
+                  ),
+                  onRefresh: () => _fetchData(silent: true),
                 ),
               ),
             );
@@ -541,55 +560,25 @@ class _TrackingSpkScreenState extends ConsumerState<TrackingSpkScreen> {
     );
   }
 
-  // Tampilan 2 kolom berdampingan untuk Tablet / Desktop
-  Widget _buildAdaptiveGrid({
-    required List<TrackingSpkListItem> items,
-    required double horizontalPadding,
-  }) {
-    final col1 = <Widget>[];
-    final col2 = <Widget>[];
+  Widget _buildCard(TrackingSpkListItem item, int index) {
+    final key = '${item.noSpk}-${item.tanggalSpk}-$index';
+    final isOpened = _openedItemKeys.contains(key);
 
-    for (int i = 0; i < items.length; i++) {
-      final item = items[i];
-      final key = '${item.noSpk}-${item.tanggalSpk}-$i';
-      final isOpened = _openedItemKeys.contains(key);
-
-      final cardWidget = Padding(
-        padding: const EdgeInsets.only(bottom: 14),
-        child: _TrackingSpkRowCard(
-          item: item,
-          isOpened: isOpened,
-          onToggle: () {
-            setState(() {
-              if (isOpened) {
-                _openedItemKeys.remove(key);
-              } else {
-                _openedItemKeys.add(key);
-              }
-            });
-          },
-        ),
-      );
-
-      if (i % 2 == 0) {
-        col1.add(cardWidget);
-      } else {
-        col2.add(cardWidget);
-      }
-    }
-
-    return SingleChildScrollView(
-      padding: EdgeInsets.symmetric(
-        horizontal: horizontalPadding,
-        vertical: 6,
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(child: Column(children: col1)),
-          const SizedBox(width: 14),
-          Expanded(child: Column(children: col2)),
-        ],
+    return RecentHighlight(
+      active: _lastViewed == key,
+      child: _TrackingSpkRowCard(
+        item: item,
+        isOpened: isOpened,
+        onToggle: () {
+          setState(() {
+            _lastViewed = key;
+            if (isOpened) {
+              _openedItemKeys.remove(key);
+            } else {
+              _openedItemKeys.add(key);
+            }
+          });
+        },
       ),
     );
   }
@@ -614,25 +603,22 @@ class _TrackingSpkRowCard extends StatelessWidget {
 
     // Evaluasi status persis RN getSpkStatus()
     Color badgeColor;
-    Color badgeBg;
     String statusLabel;
     if (realisasi < 0.01) {
       badgeColor = const Color(0xFFEF4444);
-      badgeBg = const Color(0xFFEF4444).withValues(alpha: 0.08);
       statusLabel = 'OPEN';
     } else if (realisasi >= order - 0.01 && order > 0) {
       badgeColor = const Color(0xFF10B981);
-      badgeBg = const Color(0xFF10B981).withValues(alpha: 0.08);
       statusLabel = 'CLOSE';
     } else {
       badgeColor = const Color(0xFFF59E0B);
-      badgeBg = const Color(0xFFF59E0B).withValues(alpha: 0.08);
       statusLabel = 'PROSES';
     }
 
     final progressPct = order > 0 ? (realisasi / order).clamp(0.0, 1.0) : 0.0;
 
     return AppCard(
+      padding: const EdgeInsets.all(14),
       onTap: onToggle,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -659,25 +645,7 @@ class _TrackingSpkRowCard extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 7, vertical: 1.5),
-                          decoration: BoxDecoration(
-                            color: badgeBg,
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: badgeColor.withValues(alpha: 0.25),
-                            ),
-                          ),
-                          child: Text(
-                            statusLabel,
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w900,
-                              color: badgeColor,
-                            ),
-                          ),
-                        ),
+                        AppBadge(label: statusLabel, customColor: badgeColor),
                       ],
                     ),
                     const SizedBox(height: 3),
@@ -827,13 +795,18 @@ class _TrackingSpkRowCard extends StatelessWidget {
                       ),
                     ),
                     _buildTotalRow(
-                        'Total Estimasi:', item.estimasiTotal.toInt().toString()),
+                      'Total Estimasi:',
+                      item.estimasiTotal.toInt().toString(),
+                    ),
                   ] else
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 2),
                       child: Text(
                         '-',
-                        style: TextStyle(fontSize: 11.5, color: Color(0xFF94A3B8)),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: Color(0xFF94A3B8),
+                        ),
                       ),
                     ),
                   const SizedBox(height: 12),
@@ -849,13 +822,18 @@ class _TrackingSpkRowCard extends StatelessWidget {
                       ),
                     ),
                     _buildTotalRow(
-                        'Total Komitmen:', item.komitmenTotal.toInt().toString()),
+                      'Total Komitmen:',
+                      item.komitmenTotal.toInt().toString(),
+                    ),
                   ] else
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 2),
                       child: Text(
                         '-',
-                        style: TextStyle(fontSize: 11.5, color: Color(0xFF94A3B8)),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: Color(0xFF94A3B8),
+                        ),
                       ),
                     ),
                   const SizedBox(height: 12),
@@ -870,14 +848,19 @@ class _TrackingSpkRowCard extends StatelessWidget {
                         real.jumlah.toInt().toString(),
                       ),
                     ),
-                    _buildTotalRow('Total Realisasi:',
-                        item.realisasiTotal.toInt().toString()),
+                    _buildTotalRow(
+                      'Total Realisasi:',
+                      item.realisasiTotal.toInt().toString(),
+                    ),
                   ] else
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 2),
                       child: Text(
                         '-',
-                        style: TextStyle(fontSize: 11.5, color: Color(0xFF94A3B8)),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: Color(0xFF94A3B8),
+                        ),
                       ),
                     ),
                 ],
@@ -908,9 +891,13 @@ class _TrackingSpkRowCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Text('• ',
-                  style: TextStyle(
-                      color: Color(0xFF4F46E5), fontWeight: FontWeight.bold)),
+              const Text(
+                '• ',
+                style: TextStyle(
+                  color: Color(0xFF4F46E5),
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
               Text(
                 date,
                 style: const TextStyle(

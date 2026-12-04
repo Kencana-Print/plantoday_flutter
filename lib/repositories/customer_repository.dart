@@ -3,6 +3,7 @@ import '../core/constants/app_constants.dart';
 import '../core/network/api_client.dart';
 import '../models/customer_model.dart';
 import '../providers/auth_provider.dart';
+import '../core/network/load_failure.dart';
 
 final customerRepositoryProvider = Provider<CustomerRepository>((ref) {
   final api = ref.watch(apiClientProvider);
@@ -24,8 +25,8 @@ class CustomerRepository {
             .toList();
       }
       return [];
-    } catch (_) {
-      return [];
+    } catch (e) {
+      throw LoadFailure.from(e);
     }
   }
 
@@ -42,8 +43,8 @@ class CustomerRepository {
             .toList();
       }
       return [];
-    } catch (_) {
-      return [];
+    } catch (e) {
+      throw LoadFailure.from(e);
     }
   }
 

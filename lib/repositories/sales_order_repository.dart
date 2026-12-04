@@ -6,6 +6,7 @@ import '../models/map_model.dart';
 import '../models/mutation_result.dart';
 import '../models/sales_order_model.dart';
 import '../providers/auth_provider.dart';
+import '../core/network/load_failure.dart';
 
 final salesOrderRepositoryProvider = Provider<SalesOrderRepository>((ref) {
   final api = ref.watch(apiClientProvider);
@@ -58,8 +59,8 @@ class SalesOrderRepository {
             .toList();
       }
       return [];
-    } catch (_) {
-      return [];
+    } catch (e) {
+      throw LoadFailure.from(e);
     }
   }
 
@@ -360,27 +361,6 @@ class SalesOrderRepository {
         message:
             e.response?.data?['message']?.toString() ??
             'Gagal mengunggah gambar.',
-      );
-    } catch (e) {
-      return MutationResult.failure(message: e.toString());
-    }
-  }
-
-  Future<MutationResult> toggleClose(String nomor, {required bool isClose, String alasan = ''}) async {
-    try {
-      final encoded = Uri.encodeComponent(nomor);
-      final response = await _api.dio.put(
-        '${ApiConfig.salesOrder}/$encoded/close',
-        data: {'isClose': isClose ? 'Y' : 'N', 'alasan': alasan},
-      );
-      final data = response.data;
-      if (data != null && data['success'] == true) {
-        return MutationResult.success(message: data['message']?.toString() ?? 'Status berhasil diubah.');
-      }
-      return MutationResult.failure(message: data?['message']?.toString() ?? 'Gagal mengubah status.');
-    } on DioException catch (e) {
-      return MutationResult.failure(
-        message: e.response?.data?['message']?.toString() ?? 'Gagal mengubah status.',
       );
     } catch (e) {
       return MutationResult.failure(message: e.toString());

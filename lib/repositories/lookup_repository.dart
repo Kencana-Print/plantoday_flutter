@@ -1,3 +1,4 @@
+import '../core/network/load_failure.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/constants/app_constants.dart';
 import '../core/network/api_client.dart';
@@ -533,8 +534,8 @@ class LookupRepository {
         page: paged.page,
         limit: paged.limit,
       );
-    } catch (_) {
-      return LookupPagedResult(items: const [], total: 0, page: page, limit: limit);
+    } catch (e) {
+      throw LoadFailure.from(e);
     }
   }
 

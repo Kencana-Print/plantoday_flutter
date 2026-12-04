@@ -3,6 +3,7 @@ import '../core/network/api_client.dart';
 import '../models/potensi_kandidat_model.dart';
 import '../models/potensi_model.dart';
 import '../providers/auth_provider.dart';
+import '../core/network/load_failure.dart';
 
 final potensiRepositoryProvider = Provider<PotensiRepository>((ref) {
   final api = ref.watch(apiClientProvider);
@@ -78,8 +79,8 @@ class PotensiRepository {
         return PotensiResult(list: list, kpi: kpi);
       }
       return const PotensiResult(list: []);
-    } catch (_) {
-      return const PotensiResult(list: []);
+    } catch (e) {
+      throw LoadFailure.from(e);
     }
   }
 
@@ -120,8 +121,8 @@ class PotensiRepository {
             .toList();
       }
       return [];
-    } catch (_) {
-      return [];
+    } catch (e) {
+      throw LoadFailure.from(e);
     }
   }
 

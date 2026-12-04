@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/network/api_client.dart';
 import '../models/tracking_model.dart';
 import '../providers/auth_provider.dart';
+import '../core/network/load_failure.dart';
 
 final trackingRepositoryProvider = Provider<TrackingRepository>((ref) {
   final api = ref.watch(apiClientProvider);
@@ -38,8 +39,8 @@ class TrackingRepository {
             .toList();
       }
       return [];
-    } catch (_) {
-      return [];
+    } catch (e) {
+      throw LoadFailure.from(e);
     }
   }
 
@@ -58,8 +59,8 @@ class TrackingRepository {
             .toList();
       }
       return [];
-    } catch (_) {
-      return [];
+    } catch (e) {
+      throw LoadFailure.from(e);
     }
   }
 
@@ -88,8 +89,8 @@ class TrackingRepository {
             .toList();
       }
       return [];
-    } catch (_) {
-      return [];
+    } catch (e) {
+      throw LoadFailure.from(e);
     }
   }
 
@@ -118,8 +119,8 @@ class TrackingRepository {
             .toList();
       }
       return [];
-    } catch (_) {
-      return [];
+    } catch (e) {
+      throw LoadFailure.from(e);
     }
   }
 
@@ -146,8 +147,8 @@ class TrackingRepository {
         return map;
       }
       return {};
-    } catch (_) {
-      return {};
+    } catch (e) {
+      throw LoadFailure.from(e);
     }
   }
 
@@ -174,8 +175,8 @@ class TrackingRepository {
         return map;
       }
       return {};
-    } catch (_) {
-      return {};
+    } catch (e) {
+      throw LoadFailure.from(e);
     }
   }
 }

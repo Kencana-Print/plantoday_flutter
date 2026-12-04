@@ -446,6 +446,9 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
                             decoration: const InputDecoration(
                               hintText: 'Cari nomor, item, customer...',
                               border: InputBorder.none,
+                              filled: false,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
                               isDense: true,
                               contentPadding: EdgeInsets.zero,
                             ),

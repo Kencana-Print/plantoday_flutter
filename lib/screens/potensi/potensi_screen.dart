@@ -10,6 +10,9 @@ import '../../providers/auth_provider.dart';
 import '../../repositories/penawaran_repository.dart';
 import '../../repositories/potensi_repository.dart';
 import '../../widgets/app_reload_button.dart';
+import '../../widgets/ui/document_list.dart';
+import '../../widgets/ui/scroll_away_list.dart';
+import '../../widgets/ui/list_load_failure.dart';
 
 class PotensiScreen extends ConsumerStatefulWidget {
   const PotensiScreen({super.key});
@@ -18,7 +21,8 @@ class PotensiScreen extends ConsumerStatefulWidget {
   ConsumerState<PotensiScreen> createState() => _PotensiScreenState();
 }
 
-class _PotensiScreenState extends ConsumerState<PotensiScreen> {
+class _PotensiScreenState extends ConsumerState<PotensiScreen>
+    with ListLoadFailure {
   final _searchController = TextEditingController();
 
   bool _isLoading = false;
@@ -65,34 +69,59 @@ class _PotensiScreenState extends ConsumerState<PotensiScreen> {
     } catch (_) {}
   }
 
-  Future<void> _fetchKandidat() async {
-    setState(() => _isLoading = true);
+  /// Menandai permintaan terbaru agar balasan lama yang telat tidak menimpa.
+  int _fetchSeq = 0;
+
+  /// [silent] memuat ulang tanpa spinner, sehingga posisi gulir bertahan.
+  Future<void> _fetchKandidat({bool silent = false}) async {
+    if (!mounted) return;
+    final seq = ++_fetchSeq;
+    final list = _rawKandidat;
+    if (!silent || list.isEmpty) setState(() => _isLoading = true);
 
     final user = ref.read(authProvider).user;
     final isManager = user?.isManager ?? false;
 
     final repo = ref.read(potensiRepositoryProvider);
-    final results = await repo.getPotensiKandidatList(
-      sales: isManager && _selectedSales.isNotEmpty
-          ? _selectedSales
-          : (!isManager ? user?.nama : null),
-    );
+    try {
+      final results = await repo.getPotensiKandidatList(
+        sales: isManager && _selectedSales.isNotEmpty
+            ? _selectedSales
+            : (!isManager ? user?.nama : null),
+      );
 
-    if (mounted) {
-      setState(() {
-        _rawKandidat = results;
-        if (_salesList.isEmpty && isManager) {
-          final fromData =
-              results
-                  .map((e) => (e.salesNama ?? '').trim())
-                  .where((n) => n.isNotEmpty)
-                  .toSet()
-                  .toList()
-                ..sort();
-          if (fromData.isNotEmpty) _salesList = fromData;
-        }
-        _isLoading = false;
-      });
+      if (mounted && seq == _fetchSeq) {
+        setState(() {
+          _rawKandidat = results;
+          // Pilihan yang sudah tidak ada dibuang, sisanya memakai data terbaru.
+          final fresh = {for (final it in results) it.itemKey: it};
+          _selectedItems.removeWhere((key, _) => !fresh.containsKey(key));
+          _selectedItems.updateAll((key, _) => fresh[key]!);
+          if (_salesList.isEmpty && isManager) {
+            final fromData =
+                results
+                    .map((e) => (e.salesNama ?? '').trim())
+                    .where((n) => n.isNotEmpty)
+                    .toSet()
+                    .toList()
+                  ..sort();
+            if (fromData.isNotEmpty) _salesList = fromData;
+          }
+          _isLoading = false;
+          loadError = null;
+        });
+      }
+    } catch (e) {
+      if (!mounted || seq != _fetchSeq) return;
+      showLoadFailure(
+        e,
+        // Spinner masih tampil berarti belum ada data sah untuk filter ini.
+        keepData: silent && !_isLoading,
+        clear: () {
+          _rawKandidat = [];
+          _isLoading = false;
+        },
+      );
     }
   }
 
@@ -119,6 +148,14 @@ class _PotensiScreenState extends ConsumerState<PotensiScreen> {
     } catch (_) {
       return ymd;
     }
+  }
+
+  void _changeSales(String sales) {
+    if (sales == _selectedSales) return;
+    setState(() {
+      _selectedSales = sales;
+      _selectedItems.clear();
+    });
   }
 
   void _showSalesPicker() {
@@ -170,7 +207,7 @@ class _PotensiScreenState extends ConsumerState<PotensiScreen> {
                         if (_selectedSales.isNotEmpty)
                           TextButton(
                             onPressed: () {
-                              setState(() => _selectedSales = '');
+                              _changeSales('');
                               Navigator.pop(ctx);
                               _fetchKandidat();
                             },
@@ -205,6 +242,9 @@ class _PotensiScreenState extends ConsumerState<PotensiScreen> {
                               decoration: const InputDecoration(
                                 hintText: 'Cari nama sales...',
                                 border: InputBorder.none,
+                                filled: false,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
                                 isDense: true,
                                 contentPadding: EdgeInsets.zero,
                               ),
@@ -241,7 +281,7 @@ class _PotensiScreenState extends ConsumerState<PotensiScreen> {
                                   )
                                 : null,
                             onTap: () {
-                              setState(() => _selectedSales = sName);
+                              _changeSales(sName);
                               Navigator.pop(ctx);
                               _fetchKandidat();
                             },
@@ -286,7 +326,7 @@ class _PotensiScreenState extends ConsumerState<PotensiScreen> {
           'Berhasil menambahkan ${_selectedItems.length} potensi baru',
         );
         setState(() => _selectedItems.clear());
-        _fetchKandidat();
+        _fetchKandidat(silent: true);
       } else {
         AppToast.error(context, 'Gagal menyimpan potensi ke server');
       }
@@ -345,6 +385,11 @@ class _PotensiScreenState extends ConsumerState<PotensiScreen> {
       (acc, it) => acc + it.harga,
     );
 
+    final visibleKeys = {for (final it in filteredList) it.itemKey};
+    final hiddenSelected = _selectedItems.keys
+        .where((key) => !visibleKeys.contains(key))
+        .length;
+
     final isAllSelected =
         filteredList.isNotEmpty &&
         filteredList.every((it) => _selectedItems.containsKey(it.itemKey));
@@ -355,8 +400,9 @@ class _PotensiScreenState extends ConsumerState<PotensiScreen> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final isDesktop = ResponsiveHelper.isDesktop(context);
-            final isTablet = ResponsiveHelper.isTablet(context);
-            final horizontalPadding = ResponsiveHelper.horizontalPadding(context);
+            final horizontalPadding = ResponsiveHelper.horizontalPadding(
+              context,
+            );
             final maxContainerWidth = ResponsiveHelper.contentWidth(context);
 
             return Center(
@@ -364,376 +410,395 @@ class _PotensiScreenState extends ConsumerState<PotensiScreen> {
                 constraints: BoxConstraints(maxWidth: maxContainerWidth),
                 child: Column(
                   children: [
-                    // 1. TOP HEADER (Persis React Native)
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        horizontalPadding,
-                        12,
-                        horizontalPadding,
-                        0,
-                      ),
-                      child: Row(
-                        children: [
-                          GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () {
-                              if (context.canPop()) {
-                                context.pop();
-                              } else {
-                                context.go('/home');
-                              }
-                            },
-                            child: Container(
-                              width: isDesktop ? 44 : 40,
-                              height: isDesktop ? 44 : 40,
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: const Color.fromRGBO(15, 23, 42, 0.08),
-                                ),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Color.fromRGBO(15, 23, 42, 0.03),
-                                    blurRadius: 6,
-                                    offset: Offset(0, 2),
-                                  ),
-                                ],
-                              ),
-                              alignment: Alignment.center,
-                              child: Icon(
-                                Icons.chevron_left_rounded,
-                                size: isDesktop ? 26 : 24,
-                                color: const Color(0xFF4F46E5),
-                              ),
-                            ),
+                    Expanded(
+                      child: ScrollAwayList(
+                        // 1. TOP HEADER (Persis React Native)
+                        pinned: Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            horizontalPadding,
+                            12,
+                            horizontalPadding,
+                            0,
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Potensi',
-                                  style: TextStyle(
-                                    fontSize: isDesktop ? 20 : 18,
-                                    fontWeight: FontWeight.w900,
-                                    color: const Color(0xFF0F172A),
-                                    letterSpacing: -0.3,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Pilih kandidat Penawaran / MAP untuk dijadikan potensi',
-                                  style: TextStyle(
-                                    fontSize: isDesktop ? 13 : 11.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: const Color(0xFF64748B),
-                                    height: 1.25,
-                                  ),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-
-                          // Tombol Shortcut ke Laporan Potensi
-                          Container(
-                            height: 40,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFEEF2FF),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: const Color(0xFFC7D2FE),
-                              ),
-                            ),
-                            child: TextButton.icon(
-                              onPressed: () => context.push('/laporan-potensi'),
-                              icon: const Icon(
-                                Icons.assessment_outlined,
-                                size: 16,
-                                color: Color(0xFF4F46E5),
-                              ),
-                              label: const Text(
-                                'Laporan',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: Color(0xFF4F46E5),
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-
-                          AppReloadButton(
-                            onTap: _fetchKandidat,
-                            isLoading: _isLoading,
-                            tooltip: 'Segarkan kandidat',
-                            size: isDesktop ? 44 : 40,
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-
-                    // 2. SEGMENTED TABS (SEMUA / PENAWARAN / MAP)
-                    Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: horizontalPadding,
-                      ),
-                      child: Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE2E8F0).withValues(alpha: 0.6),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Row(
-                          children: [
-                            _buildTabPill(
-                              label: 'Semua (${_rawKandidat.length})',
-                              value: 'ALL',
-                            ),
-                            _buildTabPill(
-                              label: 'Penawaran ($penawaranCount)',
-                              value: 'PENAWARAN',
-                            ),
-                            _buildTabPill(
-                              label: 'MAP ($mapCount)',
-                              value: 'MAP',
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-
-                    // 3. SEARCH & SALES FILTER ROW
-                    Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: horizontalPadding,
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Container(
-                              height: 44,
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: const Color.fromRGBO(15, 23, 42, 0.08),
-                                ),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Color.fromRGBO(15, 23, 42, 0.02),
-                                    blurRadius: 4,
-                                    offset: Offset(0, 1),
-                                  ),
-                                ],
-                              ),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                              ),
-                              alignment: Alignment.center,
-                              child: Row(
-                                children: [
-                                  const Icon(
-                                    Icons.search_rounded,
-                                    size: 20,
-                                    color: Color(0xFF64748B),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: TextField(
-                                      controller: _searchController,
-                                      onChanged: (_) => setState(() {}),
-                                      style: const TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                        color: Color(0xFF0F172A),
-                                      ),
-                                      decoration: const InputDecoration(
-                                        hintText:
-                                            'Cari nomor, customer, atau item...',
-                                        hintStyle: TextStyle(
-                                          color: Color(0xFF94A3B8),
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                        border: InputBorder.none,
-                                        isDense: true,
-                                        contentPadding: EdgeInsets.zero,
+                          child: Row(
+                            children: [
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () {
+                                  if (context.canPop()) {
+                                    context.pop();
+                                  } else {
+                                    context.go('/home');
+                                  }
+                                },
+                                child: Container(
+                                  width: isDesktop ? 44 : 40,
+                                  height: isDesktop ? 44 : 40,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: const Color.fromRGBO(
+                                        15,
+                                        23,
+                                        42,
+                                        0.08,
                                       ),
                                     ),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Color.fromRGBO(15, 23, 42, 0.03),
+                                        blurRadius: 6,
+                                        offset: Offset(0, 2),
+                                      ),
+                                    ],
                                   ),
-                                  if (_searchController.text.isNotEmpty)
-                                    GestureDetector(
-                                      onTap: () => setState(
-                                        () => _searchController.clear(),
-                                      ),
-                                      child: const Icon(
-                                        Icons.close_rounded,
-                                        size: 18,
-                                        color: Color(0xFF64748B),
-                                      ),
-                                    ),
-                                ],
+                                  alignment: Alignment.center,
+                                  child: Icon(
+                                    Icons.chevron_left_rounded,
+                                    size: isDesktop ? 26 : 24,
+                                    color: const Color(0xFF4F46E5),
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
-                          if (isManager) ...[
-                            const SizedBox(width: 10),
-                            InkWell(
-                              onTap: _showSalesPicker,
-                              borderRadius: BorderRadius.circular(14),
-                              child: Container(
-                                height: 44,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(
-                                    color: _selectedSales.isNotEmpty
-                                        ? const Color(0xFF4F46E5)
-                                        : const Color.fromRGBO(
-                                            15,
-                                            23,
-                                            42,
-                                            0.08,
-                                          ),
-                                  ),
-                                ),
-                                child: Row(
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Icon(
-                                      Icons.person_outline_rounded,
-                                      size: 18,
-                                      color: _selectedSales.isNotEmpty
-                                          ? const Color(0xFF4F46E5)
-                                          : const Color(0xFF64748B),
-                                    ),
-                                    const SizedBox(width: 6),
                                     Text(
-                                      _selectedSales.isNotEmpty
-                                          ? _selectedSales
-                                          : 'Sales: Semua',
+                                      'Potensi',
                                       style: TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: _selectedSales.isNotEmpty
-                                            ? const Color(0xFF4F46E5)
-                                            : const Color(0xFF0F172A),
+                                        fontSize: isDesktop ? 20 : 18,
+                                        fontWeight: FontWeight.w900,
+                                        color: const Color(0xFF0F172A),
+                                        letterSpacing: -0.3,
                                       ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
                                     ),
-                                    const Icon(
-                                      Icons.arrow_drop_down,
-                                      size: 18,
-                                      color: Color(0xFF64748B),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'Pilih kandidat Penawaran / MAP untuk dijadikan potensi',
+                                      style: TextStyle(
+                                        fontSize: isDesktop ? 13 : 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: const Color(0xFF64748B),
+                                        height: 1.25,
+                                      ),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
                                     ),
                                   ],
                                 ),
                               ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 10),
+                              const SizedBox(width: 8),
 
-                    // 4. BAR SELECT ALL
-                    if (filteredList.isNotEmpty)
-                      Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: horizontalPadding,
-                          vertical: 4,
+                              // Tombol Shortcut ke Laporan Potensi
+                              Container(
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFEEF2FF),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: const Color(0xFFC7D2FE),
+                                  ),
+                                ),
+                                child: TextButton.icon(
+                                  onPressed: () =>
+                                      context.push('/laporan-potensi'),
+                                  icon: const Icon(
+                                    Icons.assessment_outlined,
+                                    size: 16,
+                                    color: Color(0xFF4F46E5),
+                                  ),
+                                  label: const Text(
+                                    'Laporan',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFF4F46E5),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+
+                              AppReloadButton(
+                                onTap: _fetchKandidat,
+                                isLoading: _isLoading,
+                                tooltip: 'Segarkan kandidat',
+                                size: isDesktop ? 44 : 40,
+                              ),
+                            ],
+                          ),
                         ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            InkWell(
-                              onTap: () {
-                                setState(() {
-                                  if (isAllSelected) {
-                                    for (final it in filteredList) {
-                                      _selectedItems.remove(it.itemKey);
-                                    }
-                                  } else {
-                                    for (final it in filteredList) {
-                                      _selectedItems[it.itemKey] = it;
-                                    }
-                                  }
-                                });
-                              },
+                        header: [
+                          const SizedBox(height: 4),
+
+                          // 2. SEGMENTED TABS (SEMUA / PENAWARAN / MAP)
+                          Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: horizontalPadding,
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                color: const Color(
+                                  0xFFE2E8F0,
+                                ).withValues(alpha: 0.6),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
                               child: Row(
                                 children: [
-                                  Icon(
-                                    isAllSelected
-                                        ? Icons.check_circle_rounded
-                                        : Icons.radio_button_unchecked_rounded,
-                                    size: 20,
-                                    color: isAllSelected
-                                        ? const Color(0xFF4F46E5)
-                                        : const Color(0xFF94A3B8),
+                                  _buildTabPill(
+                                    label: 'Semua (${_rawKandidat.length})',
+                                    value: 'ALL',
                                   ),
-                                  const SizedBox(width: 8),
+                                  _buildTabPill(
+                                    label: 'Penawaran ($penawaranCount)',
+                                    value: 'PENAWARAN',
+                                  ),
+                                  _buildTabPill(
+                                    label: 'MAP ($mapCount)',
+                                    value: 'MAP',
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+
+                          // 3. SEARCH & SALES FILTER ROW
+                          Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: horizontalPadding,
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Container(
+                                    height: 44,
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: const Color.fromRGBO(
+                                          15,
+                                          23,
+                                          42,
+                                          0.08,
+                                        ),
+                                      ),
+                                      boxShadow: const [
+                                        BoxShadow(
+                                          color: Color.fromRGBO(
+                                            15,
+                                            23,
+                                            42,
+                                            0.02,
+                                          ),
+                                          blurRadius: 4,
+                                          offset: Offset(0, 1),
+                                        ),
+                                      ],
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.search_rounded,
+                                          size: 20,
+                                          color: Color(0xFF64748B),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: TextField(
+                                            controller: _searchController,
+                                            onChanged: (_) => setState(() {}),
+                                            style: const TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600,
+                                              color: Color(0xFF0F172A),
+                                            ),
+                                            decoration: const InputDecoration(
+                                              hintText:
+                                                  'Cari nomor, customer, atau item...',
+                                              hintStyle: TextStyle(
+                                                color: Color(0xFF94A3B8),
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                              border: InputBorder.none,
+                                              filled: false,
+                                              enabledBorder: InputBorder.none,
+                                              focusedBorder: InputBorder.none,
+                                              isDense: true,
+                                              contentPadding: EdgeInsets.zero,
+                                            ),
+                                          ),
+                                        ),
+                                        if (_searchController.text.isNotEmpty)
+                                          GestureDetector(
+                                            onTap: () => setState(
+                                              () => _searchController.clear(),
+                                            ),
+                                            child: const Icon(
+                                              Icons.close_rounded,
+                                              size: 18,
+                                              color: Color(0xFF64748B),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                if (isManager) ...[
+                                  const SizedBox(width: 10),
+                                  InkWell(
+                                    onTap: _showSalesPicker,
+                                    borderRadius: BorderRadius.circular(14),
+                                    child: Container(
+                                      height: 44,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(
+                                          color: _selectedSales.isNotEmpty
+                                              ? const Color(0xFF4F46E5)
+                                              : const Color.fromRGBO(
+                                                  15,
+                                                  23,
+                                                  42,
+                                                  0.08,
+                                                ),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            Icons.person_outline_rounded,
+                                            size: 18,
+                                            color: _selectedSales.isNotEmpty
+                                                ? const Color(0xFF4F46E5)
+                                                : const Color(0xFF64748B),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            _selectedSales.isNotEmpty
+                                                ? _selectedSales
+                                                : 'Sales: Semua',
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: _selectedSales.isNotEmpty
+                                                  ? const Color(0xFF4F46E5)
+                                                  : const Color(0xFF0F172A),
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                          const Icon(
+                                            Icons.arrow_drop_down,
+                                            size: 18,
+                                            color: Color(0xFF64748B),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+
+                          // 4. BAR SELECT ALL
+                          if (filteredList.isNotEmpty)
+                            Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: horizontalPadding,
+                                vertical: 4,
+                              ),
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Flexible(
+                                    child: InkWell(
+                                      onTap: () {
+                                        setState(() {
+                                          if (isAllSelected) {
+                                            for (final it in filteredList) {
+                                              _selectedItems.remove(it.itemKey);
+                                            }
+                                          } else {
+                                            for (final it in filteredList) {
+                                              _selectedItems[it.itemKey] = it;
+                                            }
+                                          }
+                                        });
+                                      },
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            isAllSelected
+                                                ? Icons.check_circle_rounded
+                                                : Icons
+                                                      .radio_button_unchecked_rounded,
+                                            size: 20,
+                                            color: isAllSelected
+                                                ? const Color(0xFF4F46E5)
+                                                : const Color(0xFF94A3B8),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Flexible(
+                                            child: Text(
+                                              'Pilih Semua (${filteredList.length})',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w700,
+                                                color: Color(0xFF0F172A),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
                                   Text(
-                                    'Pilih Semua (${filteredList.length})',
+                                    '${_selectedItems.length} item dipilih',
                                     style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                      color: Color(0xFF0F172A),
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFF4F46E5),
                                     ),
                                   ),
                                 ],
                               ),
                             ),
-                            Text(
-                              '${_selectedItems.length} item dipilih',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                                color: Color(0xFF4F46E5),
-                              ),
-                            ),
-                          ],
+                        ],
+                        isLoading: _isLoading,
+                        error: loadError,
+                        isEmpty: filteredList.isEmpty,
+                        emptyText: 'Tidak ada kandidat potensi yang cocok.',
+                        sliver: ResponsiveCardSliver(
+                          itemCount: filteredList.length,
+                          horizontalPadding: horizontalPadding,
+                          itemBuilder: (context, index) => _buildCardItem(
+                            item: filteredList[index],
+                            currencyFormat: currencyFormat,
+                          ),
                         ),
+                        onRefresh: () => _fetchKandidat(silent: true),
                       ),
-
-                    // 5. GRID / LIST KANDIDAT
-                    Expanded(
-                      child: _isLoading
-                          ? const Center(
-                              child: CircularProgressIndicator(
-                                color: Color(0xFF4F46E5),
-                              ),
-                            )
-                          : filteredList.isEmpty
-                          ? const Center(
-                              child: Text(
-                                'Tidak ada kandidat potensi yang cocok.',
-                                style: TextStyle(
-                                  color: Color(0xFF64748B),
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            )
-                          : _buildAdaptiveGrid(
-                              isDesktop: isDesktop,
-                              isTablet: isTablet,
-                              horizontalPadding: horizontalPadding,
-                              items: filteredList,
-                              currencyFormat: currencyFormat,
-                            ),
                     ),
-
                     // 6. FLOATING BOTTOM BAR AKUMULASI (Muncul jika ada item dipilih)
                     if (_selectedItems.isNotEmpty)
                       Container(
@@ -773,6 +838,15 @@ class _PotensiScreenState extends ConsumerState<PotensiScreen> {
                                       color: Color(0xFF64748B),
                                     ),
                                   ),
+                                  if (hiddenSelected > 0)
+                                    Text(
+                                      '$hiddenSelected di luar tampilan saat ini',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.warningText,
+                                      ),
+                                    ),
                                   Text(
                                     currencyFormat.format(selectedTotalNominal),
                                     style: const TextStyle(
@@ -876,44 +950,6 @@ class _PotensiScreenState extends ConsumerState<PotensiScreen> {
           ),
         ),
       ),
-    );
-  }
-
-  Widget _buildAdaptiveGrid({
-    required bool isDesktop,
-    required bool isTablet,
-    required double horizontalPadding,
-    required List<PotensiKandidatItem> items,
-    required NumberFormat currencyFormat,
-  }) {
-    final crossAxisCount = isDesktop ? 3 : (isTablet ? 2 : 1);
-
-    if (crossAxisCount == 1) {
-      return ListView.separated(
-        padding: EdgeInsets.fromLTRB(
-          horizontalPadding,
-          6,
-          horizontalPadding,
-          24,
-        ),
-        itemCount: items.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 10),
-        itemBuilder: (context, index) =>
-            _buildCardItem(item: items[index], currencyFormat: currencyFormat),
-      );
-    }
-
-    return GridView.builder(
-      padding: EdgeInsets.fromLTRB(horizontalPadding, 6, horizontalPadding, 24),
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: crossAxisCount,
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
-        mainAxisExtent: 175,
-      ),
-      itemCount: items.length,
-      itemBuilder: (context, index) =>
-          _buildCardItem(item: items[index], currencyFormat: currencyFormat),
     );
   }
 
@@ -1052,31 +1088,38 @@ class _PotensiScreenState extends ConsumerState<PotensiScreen> {
                       ),
                     ],
                   ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      if (item.salesNama != null && item.salesNama!.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        if (item.salesNama != null &&
+                            item.salesNama!.isNotEmpty)
+                          Expanded(
+                            child: Text(
+                              'Sales: ${item.salesNama}',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Color(0xFF64748B),
+                                fontWeight: FontWeight.w600,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          )
+                        else
+                          const Spacer(),
+                        const SizedBox(width: 8),
                         Text(
-                          'Sales: ${item.salesNama}',
+                          currencyFormat.format(item.harga),
                           style: const TextStyle(
-                            fontSize: 11,
-                            color: Color(0xFF64748B),
-                            fontWeight: FontWeight.w600,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w900,
+                            color: Color(0xFF4F46E5),
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        )
-                      else
-                        const SizedBox.shrink(),
-                      Text(
-                        currencyFormat.format(item.harga),
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w900,
-                          color: Color(0xFF4F46E5),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ],
               ),
