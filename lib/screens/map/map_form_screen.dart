@@ -5,9 +5,11 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/app_toast.dart';
+import '../../core/utils/document_edit_access.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../models/map_model.dart';
 
+import '../../providers/auth_provider.dart';
 import '../../repositories/map_repository.dart';
 import '../../widgets/form_flow_helper.dart';
 import '../../widgets/lookup_picker_modal.dart';
@@ -173,6 +175,13 @@ class _MapFormScreenState extends ConsumerState<MapFormScreen>
       if (_isEditMode) {
         final detail = await repo.getDetail(widget.nomor!);
         if (detail != null) {
+          final blocked = mapEditBlockReason(ref.read(authProvider).user, detail);
+          if (blocked != null) {
+            if (!mounted) return;
+            AppToast.warning(context, 'Tidak bisa diedit: $blocked');
+            context.canPop() ? context.pop() : context.go('/map');
+            return;
+          }
           final r = detail.raw;
           _formData['Nomor'] = r['mspk_nomor'] ?? widget.nomor;
           _formData['Divisi'] = (r['mspk_divisi'] ?? '1').toString();

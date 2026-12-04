@@ -4,10 +4,10 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/app_toast.dart';
+import '../../core/utils/document_edit_access.dart';
 import '../../core/utils/format_helper.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../models/map_model.dart';
-import '../../providers/auth_provider.dart';
 import '../../repositories/map_repository.dart';
 import '../../widgets/app_date_range_picker_modal.dart';
 import '../../widgets/app_reload_button.dart';
@@ -122,34 +122,6 @@ class _MapListScreenState extends ConsumerState<MapListScreen> {
   }
 
   // --- ACTIONS ---
-  Future<void> _toggleClose(MapListItem item) async {
-    final nextState = item.isClosed ? 'N' : 'Y';
-    final repo = ref.read(mapRepositoryProvider);
-    final res = await repo.toggleClose(item.nomor, nextState);
-    if (!mounted) return;
-    if (res.success) {
-      AppToast.success(context, res.message);
-      _fetchList();
-    } else {
-      AppToast.error(context, res.message);
-    }
-  }
-
-  Future<void> _toggleApproveCmo(MapListItem item) async {
-    final repo = ref.read(mapRepositoryProvider);
-    final res = item.isCmoApproved
-        ? await repo.batalApproveCmo(item.nomor)
-        : await repo.approveCmo(item.nomor);
-
-    if (!mounted) return;
-    if (res.success) {
-      AppToast.success(context, res.message);
-      _fetchList();
-    } else {
-      AppToast.error(context, res.message);
-    }
-  }
-
   Future<void> _requestPin5(MapListItem item) async {
     final alasanController = TextEditingController();
     await showDialog(
@@ -196,8 +168,6 @@ class _MapListScreenState extends ConsumerState<MapListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isManager = ref.watch(authProvider).user?.isManager == true;
-
     return Scaffold(
       backgroundColor: const Color(0xFFF7F9FF),
       body: SafeArea(
@@ -590,7 +560,7 @@ class _MapListScreenState extends ConsumerState<MapListScreen> {
                                     const SizedBox(height: 10),
                                 itemBuilder: (context, idx) {
                                   final item = _items[idx];
-                                  return _buildMapCard(item, isManager);
+                                  return _buildMapCard(item);
                                 },
                               ),
                             ),
@@ -655,7 +625,7 @@ class _MapListScreenState extends ConsumerState<MapListScreen> {
     );
   }
 
-  Widget _buildMapCard(MapListItem item, bool isManager) {
+  Widget _buildMapCard(MapListItem item) {
     return AppCard(
       padding: const EdgeInsets.all(12),
       onTap: () {
@@ -709,10 +679,6 @@ class _MapListScreenState extends ConsumerState<MapListScreen> {
                         .then((res) {
                           if (res == true) _fetchList();
                         });
-                  } else if (val == 'close') {
-                    _toggleClose(item);
-                  } else if (val == 'cmo') {
-                    _toggleApproveCmo(item);
                   } else if (val == 'pin') {
                     _requestPin5(item);
                   }
@@ -728,48 +694,18 @@ class _MapListScreenState extends ConsumerState<MapListScreen> {
                       ],
                     ),
                   ),
-                  const PopupMenuItem(
-                    value: 'edit',
-                    child: Row(
-                      children: [
-                        Icon(Icons.edit, size: 16),
-                        SizedBox(width: 8),
-                        Text('Edit MAP'),
-                      ],
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'close',
-                    child: Row(
-                      children: [
-                        Icon(
-                          item.isClosed ? Icons.lock_open : Icons.lock,
-                          size: 16,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          item.isClosed ? 'Open Transaksi' : 'Close Transaksi',
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (isManager)
-                    PopupMenuItem(
-                      value: 'cmo',
+                  if (editLockReason(
+                        statusEdit: item.ngedit,
+                        isClosed: item.isClosed,
+                      ) ==
+                      null)
+                    const PopupMenuItem(
+                      value: 'edit',
                       child: Row(
                         children: [
-                          Icon(
-                            item.isCmoApproved
-                                ? Icons.cancel_outlined
-                                : Icons.check_circle_outline,
-                            size: 16,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            item.isCmoApproved
-                                ? 'Batal Approve CMO'
-                                : 'Approve CMO',
-                          ),
+                          Icon(Icons.edit, size: 16),
+                          SizedBox(width: 8),
+                          Text('Edit MAP'),
                         ],
                       ),
                     ),

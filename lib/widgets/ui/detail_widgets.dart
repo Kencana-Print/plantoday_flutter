@@ -908,14 +908,17 @@ void showDetailImageZoom(BuildContext context, String imageUrl, String title) {
 }
 
 /// Bar aksi bawah: satu aksi utama, lalu aksi pendukung di baris kedua.
+/// Jika [blockedReason] terisi, keterangannya tampil menggantikan aksi utama.
 class DetailBottomBar extends StatelessWidget {
   final DetailActionButton primary;
+  final String? blockedReason;
   final List<DetailActionButton> secondary;
 
   const DetailBottomBar({
     super.key,
     required this.primary,
     required this.secondary,
+    this.blockedReason,
   });
 
   @override
@@ -930,7 +933,18 @@ class DetailBottomBar extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          primary,
+          if (blockedReason == null)
+            primary
+          else
+            Text(
+              'Tidak bisa diedit: $blockedReason',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.muted,
+              ),
+            ),
           const SizedBox(height: 8),
           Row(
             children: [
@@ -1008,7 +1022,12 @@ class DetailDialog extends StatelessWidget {
   final TextEditingController? controller;
   final String? fieldHint;
   final String confirmText;
-  final VoidCallback onConfirm;
+
+  /// Isian khusus selain teks bebas, misalnya dropdown.
+  final Widget? field;
+
+  /// Null menonaktifkan tombol konfirmasi.
+  final VoidCallback? onConfirm;
 
   const DetailDialog({
     super.key,
@@ -1018,6 +1037,7 @@ class DetailDialog extends StatelessWidget {
     this.message,
     this.controller,
     this.fieldHint,
+    this.field,
   });
 
   @override
@@ -1051,6 +1071,7 @@ class DetailDialog extends StatelessWidget {
               style: const TextStyle(fontSize: 13),
               decoration: InputDecoration(hintText: fieldHint),
             ),
+          if (field != null) ...[const SizedBox(height: 14), field!],
         ],
       ),
       actions: [

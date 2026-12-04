@@ -456,6 +456,9 @@ class SalesOrderDetailData {
   String get warnaLain => _str(['spk_warna_lain', 'so_warna_lain']);
   bool get hasSpkPpic => _numVal(['HasSpkPpic']) == 1 || _str(['SpkPpic']).isNotEmpty;
   String get spkPpic => _str(['SpkPpic']);
+  bool get isSpkPpicClosed =>
+      header['SpkPpicClose'] == true || _numVal(['SpkPpicClose']) == 1;
+  String get userCreate => _str(['user_create']);
   bool get isInvoiced => _numVal(['IsInvoiced']) == 1;
   bool get hasApprovedInvoice =>
       header['HasApprovedInvoice'] == true || _numVal(['HasApprovedInvoice']) == 1;

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/app_toast.dart';
+import '../../core/utils/document_edit_access.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../models/map_model.dart';
 import '../../models/sales_order_model.dart';
@@ -187,6 +188,13 @@ class _SalesOrderFormScreenState extends ConsumerState<SalesOrderFormScreen>
       if (_isEditMode) {
         final detail = await repo.getDetail(widget.nomor!);
         if (detail != null) {
+          final blocked = soEditBlockReason(ref.read(authProvider).user, detail);
+          if (blocked != null) {
+            if (!mounted) return;
+            AppToast.warning(context, 'Tidak bisa diedit: $blocked');
+            context.canPop() ? context.pop() : context.go('/so');
+            return;
+          }
           final h = detail.header;
           _formData['Nomor'] = detail.nomor.isNotEmpty
               ? detail.nomor

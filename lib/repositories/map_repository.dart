@@ -300,63 +300,6 @@ class MapRepository {
     }
   }
 
-  Future<MutationResult> toggleClose(String nomor, String isClose) async {
-    try {
-      final encoded = Uri.encodeComponent(nomor);
-      final response = await _api.dio.put(
-        '${ApiConfig.map}/$encoded/close',
-        data: {'isClose': isClose},
-      );
-      final data = response.data;
-      if (data != null && data['success'] == true) {
-        return MutationResult.success(message: data['message']?.toString() ?? 'Status berhasil diubah.');
-      }
-      return MutationResult.failure(message: data?['message']?.toString() ?? 'Gagal mengubah status.');
-    } on DioException catch (e) {
-      return MutationResult.failure(
-        message: e.response?.data?['message']?.toString() ?? 'Gagal mengubah status.',
-      );
-    } catch (e) {
-      return MutationResult.failure(message: e.toString());
-    }
-  }
-
-  Future<MutationResult> approveCmo(String nomor) async {
-    try {
-      final encoded = Uri.encodeComponent(nomor);
-      final response = await _api.dio.put('${ApiConfig.map}/$encoded/approve');
-      final data = response.data;
-      if (data != null && data['success'] == true) {
-        return MutationResult.success(message: data['message']?.toString() ?? 'Berhasil diapprove.');
-      }
-      return MutationResult.failure(message: data?['message']?.toString() ?? 'Gagal approve.');
-    } on DioException catch (e) {
-      return MutationResult.failure(
-        message: e.response?.data?['message']?.toString() ?? 'Gagal approve.',
-      );
-    } catch (e) {
-      return MutationResult.failure(message: e.toString());
-    }
-  }
-
-  Future<MutationResult> batalApproveCmo(String nomor) async {
-    try {
-      final encoded = Uri.encodeComponent(nomor);
-      final response = await _api.dio.put('${ApiConfig.map}/$encoded/batal-approve');
-      final data = response.data;
-      if (data != null && data['success'] == true) {
-        return MutationResult.success(message: data['message']?.toString() ?? 'Approval dibatalkan.');
-      }
-      return MutationResult.failure(message: data?['message']?.toString() ?? 'Gagal membatalkan approval.');
-    } on DioException catch (e) {
-      return MutationResult.failure(
-        message: e.response?.data?['message']?.toString() ?? 'Gagal membatalkan approval.',
-      );
-    } catch (e) {
-      return MutationResult.failure(message: e.toString());
-    }
-  }
-
   Future<MutationResult> requestPin5(String nomor, String alasan) async {
     try {
       final encoded = Uri.encodeComponent(nomor);

@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/app_toast.dart';
+import '../../core/utils/document_edit_access.dart';
 import '../../core/utils/format_helper.dart';
 import '../../models/map_model.dart';
+import '../../models/user_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../repositories/map_repository.dart';
 import '../../widgets/ui/app_badge.dart';
@@ -65,55 +67,6 @@ class _MapDetailScreenState extends ConsumerState<MapDetailScreen> {
     }
   }
 
-  Future<void> _handleToggleClose() async {
-    if (_detail == null) return;
-    final nextState = _detail!.isClosed ? 'N' : 'Y';
-    final actionLabel = _detail!.isClosed
-        ? 'Buka Kembali (Open)'
-        : 'Tutup (Close)';
-
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => DetailDialog(
-        title: 'Konfirmasi $actionLabel Transaksi',
-        message:
-            'Apakah Anda yakin ingin melakukan $actionLabel untuk ${_detail!.nomor}?',
-        confirmText: actionLabel,
-        onConfirm: () => Navigator.pop(ctx, true),
-      ),
-    );
-
-    if (confirm != true) return;
-
-    final repo = ref.read(mapRepositoryProvider);
-    final res = await repo.toggleClose(_detail!.nomor, nextState);
-    if (!mounted) return;
-
-    if (res.success) {
-      AppToast.success(context, res.message);
-      _loadDetail();
-    } else {
-      AppToast.error(context, res.message);
-    }
-  }
-
-  Future<void> _handleToggleCmo() async {
-    if (_detail == null) return;
-    final repo = ref.read(mapRepositoryProvider);
-    final res = _detail!.isCmoApproved
-        ? await repo.batalApproveCmo(_detail!.nomor)
-        : await repo.approveCmo(_detail!.nomor);
-
-    if (!mounted) return;
-
-    if (res.success) {
-      AppToast.success(context, res.message);
-      _loadDetail();
-    } else {
-      AppToast.error(context, res.message);
-    }
-  }
-
   Future<void> _handleRequestPin5() async {
     if (_detail == null) return;
     final alasanController = TextEditingController();
@@ -148,7 +101,7 @@ class _MapDetailScreenState extends ConsumerState<MapDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isManager = ref.watch(authProvider).user?.isManager ?? false;
+    final user = ref.watch(authProvider).user;
 
     return DetailScaffold(
       title: 'Detail MAP',
@@ -158,7 +111,7 @@ class _MapDetailScreenState extends ConsumerState<MapDetailScreen> {
       errorMessage: _errorMessage,
       onReload: _loadDetail,
       childrenBuilder: (_) => _buildSections(_detail!),
-      bottomBuilder: (_) => _buildBottomBar(_detail!, isManager),
+      bottomBuilder: (_) => _buildBottomBar(_detail!, user),
     );
   }
 
@@ -525,8 +478,9 @@ class _MapDetailScreenState extends ConsumerState<MapDetailScreen> {
     );
   }
 
-  Widget _buildBottomBar(MapDetailData d, bool isManager) {
+  Widget _buildBottomBar(MapDetailData d, UserModel? user) {
     return DetailBottomBar(
+      blockedReason: mapEditBlockReason(user, d),
       primary: DetailActionButton(
         label: 'Edit MAP',
         icon: Icons.edit_rounded,
@@ -540,19 +494,6 @@ class _MapDetailScreenState extends ConsumerState<MapDetailScreen> {
         },
       ),
       secondary: [
-        DetailActionButton(
-          label: d.isClosed ? 'Open' : 'Close',
-          icon: d.isClosed ? Icons.lock_open : Icons.lock,
-          color: d.isClosed ? StatusColors.acc : AppColors.warningText,
-          onPressed: _handleToggleClose,
-        ),
-        if (isManager)
-          DetailActionButton(
-            label: d.isCmoApproved ? 'Batal CMO' : 'Approve CMO',
-            icon: d.isCmoApproved ? Icons.cancel_outlined : Icons.done_all,
-            color: d.isCmoApproved ? StatusColors.tolak : StatusColors.acc,
-            onPressed: _handleToggleCmo,
-          ),
         DetailActionButton(
           label: 'PIN 5',
           icon: Icons.key,

@@ -4,12 +4,14 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/app_toast.dart';
+import '../../core/utils/document_edit_access.dart';
 import '../../core/utils/format_helper.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../models/sales_order_model.dart';
 import '../../repositories/sales_order_repository.dart';
 import '../../widgets/app_date_range_picker_modal.dart';
 import '../../widgets/app_reload_button.dart';
+import '../../widgets/close_reason_dialog.dart';
 import '../../widgets/ui/app_badge.dart';
 import '../../widgets/ui/app_card.dart';
 
@@ -126,37 +128,13 @@ class _SalesOrderListScreenState extends ConsumerState<SalesOrderListScreen> {
     String alasan = '';
 
     if (willClose) {
-      final alasanCtrl = TextEditingController();
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text(
-            'Close Sales Order',
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-          ),
-          content: TextField(
-            controller: alasanCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Alasan Close *',
-              hintText: 'Contoh: Selesai / Batal customer...',
-              border: OutlineInputBorder(),
-            ),
-            maxLines: 2,
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Batal'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Close Order'),
-            ),
-          ],
-        ),
+      final picked = await showCloseReasonDialog(
+        context,
+        title: 'Close Sales Order',
+        nomor: item.nomor,
       );
-      if (ok != true) return;
-      alasan = alasanCtrl.text.trim();
+      if (picked == null) return;
+      alasan = picked;
     }
 
     final repo = ref.read(salesOrderRepositoryProvider);
@@ -760,16 +738,23 @@ class _SalesOrderListScreenState extends ConsumerState<SalesOrderListScreen> {
                       ],
                     ),
                   ),
-                  const PopupMenuItem(
-                    value: 'edit',
-                    child: Row(
-                      children: [
-                        Icon(Icons.edit, size: 16),
-                        SizedBox(width: 8),
-                        Text('Edit SO'),
-                      ],
+                  if (editLockReason(
+                        statusEdit: item.ngedit,
+                        isClosed: item.isClosed,
+                        hasSpkPpic: item.hasSpkPpic,
+                        isSpkPpicClosed: item.spkPpicClose == 1,
+                      ) ==
+                      null)
+                    const PopupMenuItem(
+                      value: 'edit',
+                      child: Row(
+                        children: [
+                          Icon(Icons.edit, size: 16),
+                          SizedBox(width: 8),
+                          Text('Edit SO'),
+                        ],
+                      ),
                     ),
-                  ),
                   PopupMenuItem(
                     value: 'close',
                     child: Row(

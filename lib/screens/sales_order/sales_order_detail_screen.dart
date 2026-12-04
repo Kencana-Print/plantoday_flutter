@@ -3,9 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/app_toast.dart';
+import '../../core/utils/document_edit_access.dart';
 import '../../core/utils/format_helper.dart';
 import '../../models/sales_order_model.dart';
+import '../../models/user_model.dart';
+import '../../providers/auth_provider.dart';
 import '../../repositories/sales_order_repository.dart';
+import '../../widgets/close_reason_dialog.dart';
 import '../../widgets/ui/app_badge.dart';
 import '../../widgets/ui/detail_widgets.dart';
 
@@ -68,20 +72,13 @@ class _SalesOrderDetailScreenState
     String alasan = '';
 
     if (willClose) {
-      final ctrl = TextEditingController();
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => DetailDialog(
-          title: 'Close Sales Order',
-          message: 'Alasan Close *',
-          controller: ctrl,
-          fieldHint: 'Contoh: Selesai / Batal customer...',
-          confirmText: 'Close Order',
-          onConfirm: () => Navigator.pop(ctx, true),
-        ),
+      final picked = await showCloseReasonDialog(
+        context,
+        title: 'Close Sales Order',
+        nomor: _detail!.nomor,
       );
-      if (ok != true) return;
-      alasan = ctrl.text.trim();
+      if (picked == null) return;
+      alasan = picked;
     } else {
       final confirm = await showDialog<bool>(
         context: context,
@@ -144,6 +141,8 @@ class _SalesOrderDetailScreenState
 
   @override
   Widget build(BuildContext context) {
+    final user = ref.watch(authProvider).user;
+
     return DetailScaffold(
       title: 'Detail Sales Order',
       nomor: widget.nomor,
@@ -152,7 +151,7 @@ class _SalesOrderDetailScreenState
       errorMessage: _errorMessage,
       onReload: _loadDetail,
       childrenBuilder: (_) => _buildSections(_detail!),
-      bottomBuilder: (_) => _buildBottomBar(_detail!),
+      bottomBuilder: (_) => _buildBottomBar(_detail!, user),
     );
   }
 
@@ -425,8 +424,9 @@ class _SalesOrderDetailScreenState
     );
   }
 
-  Widget _buildBottomBar(SalesOrderDetailData d) {
+  Widget _buildBottomBar(SalesOrderDetailData d, UserModel? user) {
     return DetailBottomBar(
+      blockedReason: soEditBlockReason(user, d),
       primary: DetailActionButton(
         label: 'Edit SO',
         icon: Icons.edit_rounded,
