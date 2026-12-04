@@ -93,6 +93,10 @@ class ApkInstallerNative {
 
 const String _kAppliedVersionKey = 'plantoday_applied_version';
 
+// Ditanam saat build oleh deploy-web.ps1: versi JS yang BENAR-BENAR sedang berjalan.
+const String _kAppVersion = String.fromEnvironment('APP_VERSION');
+const String _kBuildId = String.fromEnvironment('BUILD_ID');
+
 class VersionState {
   final String currentVersion;
   final String currentBuildNumber;
@@ -257,6 +261,14 @@ class VersionNotifier extends Notifier<VersionState> {
   /// sudah versi terbaru, kita simpan baseline versi yang benar-benar sudah di-hard-reload
   /// di SharedPreferences (`localStorage`).
   Future<void> _initWebVersionBaseline() async {
+    if (_kAppVersion.contains('+')) {
+      final parts = _kAppVersion.split('+');
+      state = state.copyWith(
+        currentVersion: parts[0],
+        currentBuildNumber: parts[1],
+      );
+      return;
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getString(_kAppliedVersionKey);
@@ -316,6 +328,7 @@ class VersionNotifier extends Notifier<VersionState> {
         return {
           'version': decoded['version']?.toString().trim() ?? '',
           'build_number': decoded['build_number']?.toString().trim() ?? '',
+          'build_id': decoded['build_id']?.toString().trim() ?? '',
         };
       }
     }
@@ -375,7 +388,12 @@ class VersionNotifier extends Notifier<VersionState> {
           final currentBuild = int.tryParse(state.currentBuildNumber) ?? 0;
           final targetBuild = int.tryParse(remoteBuild) ?? 0;
 
-          final isNewer = (targetBuild > currentBuild) ||
+          final remoteBuildId = remote['build_id'] ?? '';
+
+          final isNewer = (_kBuildId.isNotEmpty &&
+                  remoteBuildId.isNotEmpty &&
+                  remoteBuildId != _kBuildId) ||
+              (targetBuild > currentBuild) ||
               (remoteBuild.isNotEmpty &&
                   remoteBuild != state.currentBuildNumber) ||
               (remoteVersion.isNotEmpty &&

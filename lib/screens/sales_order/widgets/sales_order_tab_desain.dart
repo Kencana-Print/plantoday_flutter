@@ -1,7 +1,6 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/image_compress_helper.dart';
 import '../../../widgets/ui/app_card.dart';
@@ -48,8 +47,6 @@ class SalesOrderTabDesain extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final nomor = form['Nomor']?.toString() ?? '';
-    final rawCab = form['Cab']?.toString().trim() ?? '';
-    final cab = rawCab.isNotEmpty ? rawCab : 'HO-';
 
     return SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
@@ -126,7 +123,7 @@ class SalesOrderTabDesain extends StatelessWidget {
                       ? ClipRRect(
                           borderRadius: BorderRadius.circular(10),
                           child: Image.network(
-                            '${ApiConfig.imageBaseUrl}/images/$cab/${Uri.encodeComponent(nomor)}.jpg',
+                            form['ImageUrl']?.toString() ?? '',
                             height: 240,
                             width: double.infinity,
                             fit: BoxFit.contain,

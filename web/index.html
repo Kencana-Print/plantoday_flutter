@@ -72,13 +72,8 @@
               await caches.delete(key);
             }
           }
-          const ts = Date.now();
-          await Promise.allSettled([
-            fetch('index.html?t=' + ts, { cache: 'reload' }),
-            fetch('version.json?t=' + ts, { cache: 'reload' }),
-            fetch('flutter_bootstrap.js?t=' + ts, { cache: 'reload' }),
-            fetch('main.dart.js?t=' + ts, { cache: 'reload' }),
-          ]);
+          // URL persis sama dengan yang dimuat aplikasi, supaya entri cache-nya ikut diganti
+          await fetch('main.dart.js', { cache: 'reload' });
         } catch (e) {
           console.warn('Gagal menghapus cache:', e);
         }

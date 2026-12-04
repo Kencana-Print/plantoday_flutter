@@ -203,6 +203,9 @@ class _MapFormScreenState extends ConsumerState<MapFormScreen>
           _formData['Bordir'] = r['mspk_bordir'] ?? 'N';
           _formData['Sublim'] = r['mspk_sublim'] ?? 'N';
           _formData['Cab'] = r['mspk_cab'] ?? 'HO-';
+          _formData['ImageUrl'] = detail.mainImageUrl();
+          _formData['PoImageUrl'] = detail.poImageUrl();
+          _formData['AccImageUrl'] = detail.accImageUrl();
           _formData['Cab2'] = r['mspk_cab2'] ?? '';
           _formData['Workshop'] = r['mspk_workshop'] ?? 'HO-';
           _formData['Workshop2'] = r['mspk_workshop2'] ?? '';

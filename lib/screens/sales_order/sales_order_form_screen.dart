@@ -226,6 +226,8 @@ class _SalesOrderFormScreenState extends ConsumerState<SalesOrderFormScreen>
           _formData['WarnaLengan'] = detail.warnaLengan;
           _formData['WarnaLain'] = detail.warnaLain;
           _formData['Cab'] = detail.cab.isNotEmpty ? detail.cab : 'HO-';
+          _formData['ImageUrl'] = detail.mainImageUrl();
+          _formData['AccImageUrl'] = detail.accImageUrl();
           _formData['Workshop'] = detail.workshop.isNotEmpty
               ? detail.workshop
               : 'HO-';

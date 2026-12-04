@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
-import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/image_compress_helper.dart';
 import '../../../models/sales_order_model.dart';
@@ -429,7 +428,7 @@ class _SalesOrderTabUkuranState extends State<SalesOrderTabUkuran> {
                     ClipRRect(
                       borderRadius: BorderRadius.circular(8),
                       child: Image.network(
-                        '${ApiConfig.imageBaseUrl}/images/${(form['Cab']?.toString().trim().isNotEmpty == true) ? form['Cab'].toString().trim() : 'HO-'}/${Uri.encodeComponent(form['Nomor'])}-acc.jpg',
+                        form['AccImageUrl']?.toString() ?? '',
                         height: 140,
                         fit: BoxFit.cover,
                         errorBuilder: (_, _, _) => const SizedBox.shrink(),
