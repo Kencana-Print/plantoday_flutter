@@ -573,6 +573,89 @@ class DetailEmptyText extends StatelessWidget {
   }
 }
 
+class DetailTable extends StatelessWidget {
+  final List<String> headers;
+  final List<List<String>> rows;
+
+  const DetailTable({super.key, required this.headers, required this.rows});
+
+  @override
+  Widget build(BuildContext context) {
+    return Table(
+      border: TableBorder.all(color: const Color(0xFFE2E8F0)),
+      children: [
+        TableRow(
+          decoration: const BoxDecoration(color: AppColors.soft),
+          children: [
+            for (final text in headers)
+              _cell(text, FontWeight.w800, AppColors.muted),
+          ],
+        ),
+        for (final row in rows)
+          TableRow(
+            children: [
+              for (final text in row)
+                _cell(text, FontWeight.w700, AppColors.ink),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Widget _cell(String text, FontWeight weight, Color color) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 12, fontWeight: weight, color: color),
+      ),
+    );
+  }
+}
+
+class DetailCheckRow extends StatelessWidget {
+  final bool isChecked;
+  final String label;
+  final String note;
+
+  const DetailCheckRow({
+    super.key,
+    required this.isChecked,
+    required this.label,
+    required this.note,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final text = note.trim();
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            isChecked ? Icons.check_circle : Icons.radio_button_unchecked,
+            size: 16,
+            color: isChecked ? AppColors.primary : AppColors.muted,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text.isEmpty ? label : '$label: $text',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: isChecked ? FontWeight.w700 : FontWeight.w500,
+                color: isChecked ? AppColors.ink : AppColors.muted,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Dokumen terkait. Tanpa [route], ketukan hanya menyalin nomornya.
 class DetailDocTile extends StatelessWidget {
   final String label;
