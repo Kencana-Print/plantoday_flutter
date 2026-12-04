@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../models/map_model.dart';
-import '../../../repositories/lookup_repository.dart';
 import '../../../widgets/customer_picker_modal.dart';
 import '../../../widgets/form_flow_helper.dart';
 import '../../../widgets/reference_picker_field.dart';
@@ -43,7 +42,7 @@ class MapTabSpesifikasi extends StatelessWidget {
   final List<Map<String, String>> divisiList;
   final List<Map<String, String>> joList;
   final List<Map<String, String>> pabrikList;
-  final List<String> kepentinganList;
+
   final MapSpkInformasi spkInfo;
   final VoidCallback onSelectPerusahaan;
   final VoidCallback onSelectSales;
@@ -62,7 +61,7 @@ class MapTabSpesifikasi extends StatelessWidget {
     required this.divisiList,
     required this.joList,
     required this.pabrikList,
-    this.kepentinganList = LookupRepository.defaultKepentinganSpk,
+
     required this.spkInfo,
     required this.onSelectPerusahaan,
     required this.onSelectSales,
@@ -159,52 +158,6 @@ class MapTabSpesifikasi extends StatelessWidget {
                         }).toList(),
                         onChanged: (val) {
                           if (val != null) onChange('Divisi', val);
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    // Kepentingan
-                    Expanded(
-                      child: Builder(
-                        builder: (context) {
-                          final baseOptions = kepentinganList.isNotEmpty
-                              ? kepentinganList
-                              : LookupRepository.defaultKepentinganSpk;
-                          final currentKepentingan =
-                              LookupRepository.normalizeKepentingan(
-                                form['StatusKerja']?.toString(),
-                              );
-                          final options = [
-                            ...baseOptions,
-                            if (!baseOptions.contains(currentKepentingan))
-                              currentKepentingan,
-                          ];
-                          return DropdownButtonFormField<String>(
-                            isExpanded: true,
-                            initialValue: currentKepentingan,
-                            decoration: const InputDecoration(
-                              labelText: 'Kepentingan',
-                              contentPadding: EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 8,
-                              ),
-                              border: OutlineInputBorder(),
-                            ),
-                            items: options
-                                .map(
-                                  (val) => DropdownMenuItem<String>(
-                                    value: val,
-                                    child: Text(
-                                      val,
-                                      style: const TextStyle(fontSize: 13),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                            onChanged: (val) =>
-                                onChange('StatusKerja', val ?? 'STANDART'),
-                          );
                         },
                       ),
                     ),

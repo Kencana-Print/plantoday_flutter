@@ -7,7 +7,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/utils/app_toast.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../models/map_model.dart';
-import '../../repositories/lookup_repository.dart';
+
 import '../../repositories/map_repository.dart';
 import '../../widgets/form_flow_helper.dart';
 import '../../widgets/lookup_picker_modal.dart';
@@ -39,7 +39,7 @@ class _MapFormScreenState extends ConsumerState<MapFormScreen>
   List<Map<String, String>> _divisiList = [];
   List<Map<String, String>> _joList = [];
   List<Map<String, String>> _pabrikList = [];
-  List<String> _kepentinganList = LookupRepository.defaultKepentinganSpk;
+  
   MapSpkInformasi _spkInfo = const MapSpkInformasi();
 
   // Detail size & komponen
@@ -98,7 +98,7 @@ class _MapFormScreenState extends ConsumerState<MapFormScreen>
       'Divisi': '1',
       'Status': 'AKTIF',
       'TipeSpk': '',
-      'StatusKerja': 'STANDART',
+      
       'PerushKode': '',
       'NamaPerusahaan': '',
       'Tanggal': today,
@@ -153,26 +153,20 @@ class _MapFormScreenState extends ConsumerState<MapFormScreen>
       _formData.addAll(widget.initialData!);
     }
     _formData['Tanggal'] = today;
-    _formData['StatusKerja'] = LookupRepository.normalizeKepentingan(
-      _formData['StatusKerja']?.toString(),
-    );
   }
 
   Future<void> _loadInitialData() async {
     setState(() => _isLoading = true);
     final repo = ref.read(mapRepositoryProvider);
-    final lookupRepo = ref.read(lookupRepositoryProvider);
 
     try {
       final divRes = await repo.getDivisiList();
       final pabRes = await repo.getPabrikList();
-      final kepentinganRes = await lookupRepo.getKepentinganSpk();
 
       if (mounted) {
         setState(() {
           _divisiList = divRes;
           _pabrikList = pabRes;
-          _kepentinganList = kepentinganRes;
         });
       }
 
@@ -182,9 +176,6 @@ class _MapFormScreenState extends ConsumerState<MapFormScreen>
           final r = detail.raw;
           _formData['Nomor'] = r['mspk_nomor'] ?? widget.nomor;
           _formData['Divisi'] = (r['mspk_divisi'] ?? '1').toString();
-          _formData['StatusKerja'] = LookupRepository.normalizeKepentingan(
-            r['mspk_statuskerja']?.toString(),
-          );
           _formData['TipeSpk'] = r['mspk_tipe'] ?? '';
           _formData['Tanggal'] = _todayStr();
           _formData['DateLine'] = r['DateLine'] ?? '';
@@ -1039,7 +1030,7 @@ class _MapFormScreenState extends ConsumerState<MapFormScreen>
                           divisiList: _divisiList,
                           joList: _joList,
                           pabrikList: _pabrikList,
-                          kepentinganList: _kepentinganList,
+
                           spkInfo: _spkInfo,
                           onSelectPerusahaan: _pilihPerusahaan,
                           onSelectSales: _pilihSales,
