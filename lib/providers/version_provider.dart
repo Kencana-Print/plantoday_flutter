@@ -213,15 +213,23 @@ class VersionNotifier extends Notifier<VersionState> {
     ),
   );
 
+  /// Versi yang ditanam saat build; kosong jika tanpa `--dart-define`.
+  @visibleForTesting
+  String get bakedVersion => _kAppVersion;
+
   @override
   VersionState build() {
-    _initVersionInfo();
+    // Ditunda sampai build() selesai: sebelum itu `state` belum boleh disentuh.
+    Future.microtask(_initVersionInfo);
     ref.onDispose(() {
       _pollingTimer?.cancel();
       _lifecycleListener?.dispose();
       _downloadCancelToken?.cancel();
     });
-    return const VersionState();
+    final parts = bakedVersion.split('+');
+    return parts.length == 2
+        ? VersionState(currentVersion: parts[0], currentBuildNumber: parts[1])
+        : const VersionState();
   }
 
   Future<void> _initVersionInfo() async {
@@ -261,14 +269,8 @@ class VersionNotifier extends Notifier<VersionState> {
   /// sudah versi terbaru, kita simpan baseline versi yang benar-benar sudah di-hard-reload
   /// di SharedPreferences (`localStorage`).
   Future<void> _initWebVersionBaseline() async {
-    if (_kAppVersion.contains('+')) {
-      final parts = _kAppVersion.split('+');
-      state = state.copyWith(
-        currentVersion: parts[0],
-        currentBuildNumber: parts[1],
-      );
-      return;
-    }
+    // Versi tanam sudah dipasang sebagai state awal di build().
+    if (bakedVersion.contains('+')) return;
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getString(_kAppliedVersionKey);

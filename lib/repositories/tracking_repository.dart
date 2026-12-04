@@ -45,8 +45,11 @@ class TrackingRepository {
 
   Future<List<TrackingMapDetailItem>> getTrackingPenawaranDetail(String noPenawaran) async {
     try {
-      final encoded = Uri.encodeComponent(noPenawaran);
-      final response = await _api.dio.get('/tracking-penawaran/$encoded');
+      // Nomor berisi '/', dan proxy server mendekode %2F di path menjadi 404.
+      final response = await _api.dio.get(
+        '/tracking-penawaran/detail',
+        queryParameters: {'noPenawaran': noPenawaran},
+      );
       final data = response.data;
       final rawDetails = data?['data']?['map_details'] ?? data?['map_details'];
       if (rawDetails is List) {
