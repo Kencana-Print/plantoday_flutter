@@ -20,6 +20,8 @@ import '../../providers/auth_provider.dart';
 import '../../providers/version_provider.dart';
 import '../../repositories/achievement_repository.dart';
 import '../../repositories/invoice_jatuh_tempo_repository.dart';
+import '../../repositories/map_repository.dart';
+import '../../repositories/sales_order_repository.dart';
 import '../../repositories/penawaran_repository.dart';
 import '../../repositories/permintaan_harga_repository.dart';
 import '../../repositories/potensi_repository.dart';
@@ -70,6 +72,8 @@ enum _Part {
   penawaran,
   spk,
   approval,
+  map,
+  so,
 }
 
 class HomeScreen extends ConsumerStatefulWidget {
@@ -92,6 +96,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   final Set<_Part> _failed = {};
   final Map<_Part, String> _shown = {}; // periode data yang sedang tersimpan
   final Map<_Part, int> _requests = {};
+  // Periode hitungan status yang sudah sampai, walau daftarnya belum.
+  final Map<_Part, String> _countsShown = {};
+  GoRouterDelegate? _router;
+  bool _isOnHome = true;
 
   // Selected Months for the 3 modules
   int _phMonth = DateTime.now().month;
@@ -120,6 +128,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   Map<String, int> _spkStatusCounts = {'BELUM': 0, 'PROSES': 0, 'SUDAH': 0};
 
   int _unapprovedPenawaranCount = 0;
+
+  // MAP & SO bulan berjalan, periode yang sama dengan bawaan layar daftarnya.
+  ({int open, int closed}) _mapCounts = (open: 0, closed: 0);
+  ({int open, int closed}) _soCounts = (open: 0, closed: 0);
 
   DateTime? _lastBackPressTime;
   String _selectedVisitPlanSales = 'ALL';
@@ -240,6 +252,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   bool _missing(_Part part) =>
       _failed.contains(part) && _shown[part] != _periodOf(part);
 
+  bool _countMissing(_Part part) =>
+      _missing(part) && _countsShown[part] != _periodOf(part);
+
   String _periodOf(_Part part) => switch (part) {
     _Part.visit => _formatYmd(_selectedVisitPlanDate),
     _Part.ph => '$_phYear-$_phMonth',
@@ -258,23 +273,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }
 
   // Computed Totals for Quick Stats
-  int get _totalActivePH => _missing(_Part.ph)
+  int get _totalActivePH => _countMissing(_Part.ph)
       ? 0
       : (_phStatusCounts['BELUM'] ?? 0) +
             (_phStatusCounts['MINTA'] ?? 0) +
             (_phStatusCounts['WAIT'] ?? 0);
 
-  int get _totalActivePenawaran => _missing(_Part.penawaran)
+  int get _totalActivePenawaran => _countMissing(_Part.penawaran)
       ? 0
       : (_penawaranStatusCounts['OPEN'] ?? 0) +
             (_penawaranStatusCounts['PARSIAL'] ?? 0);
 
-  int get _totalActiveSpk => _missing(_Part.spk)
+  int get _totalActiveSpk => _countMissing(_Part.spk)
       ? 0
       : (_spkStatusCounts['BELUM'] ?? 0) + (_spkStatusCounts['PROSES'] ?? 0);
 
   int get _approvalCount =>
       _missing(_Part.approval) ? 0 : _unapprovedPenawaranCount;
+
+  int get _openMap => _missing(_Part.map) ? 0 : _mapCounts.open;
+
+  int get _openSo => _missing(_Part.so) ? 0 : _soCounts.open;
 
   int get _grandTotalNotifications {
     final user = ref.read(authProvider).user;
@@ -282,6 +301,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     return _totalActivePH +
         _totalActivePenawaran +
         _totalActiveSpk +
+        _openMap +
+        _openSo +
         (isManager ? _approvalCount : 0);
   }
 
@@ -460,15 +481,32 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _skeletonPulse = Tween<double>(begin: 0.35, end: 0.85).animate(
       CurvedAnimation(parent: _skeletonController, curve: Curves.easeInOut),
     );
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final user = ref.read(authProvider).user;
-      if (user?.jabatan.toUpperCase() == 'KURIR') {
-        context.go('/kurir');
+    // Sesi dipulihkan async: saat aplikasi baru dibuka, user masih null di sini.
+    ref.listenManual(authProvider.select((a) => a.user), (previous, user) {
+      if (previous != null || user == null) return;
+      if (user.jabatan.toUpperCase() == 'KURIR') {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) context.go('/kurir');
+        });
         return;
       }
-    });
-    _fetchDashboardData();
+      _fetchDashboardData();
+    }, fireImmediately: true);
+    // Dialog dan bottom sheet tidak mengubah lokasi router, jadi tidak memicu.
+    _router = GoRouter.maybeOf(context)?.routerDelegate;
+    _router?.addListener(_onRouteChanged);
+  }
+
+  void _onRouteChanged() {
+    final matches = _router!.currentConfiguration;
+    if (matches.isEmpty) return;
+    final isHome = matches.last.matchedLocation == '/';
+    final returned = isHome && !_isOnHome;
+    _isOnHome = isHome;
+    // Tanpa skeleton: data lama tetap tampil sampai yang baru datang.
+    if (returned && mounted && ref.read(authProvider).user != null) {
+      Future.wait(_Part.values.map(_fetchPart));
+    }
   }
 
   Future<void> _selectVisitPlanDate() async {
@@ -486,6 +524,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   @override
   void dispose() {
+    _router?.removeListener(_onRouteChanged);
     _skeletonController.dispose();
     super.dispose();
   }
@@ -514,7 +553,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final period = _periodOf(part);
     setState(() => _busy.add(part));
     try {
-      final apply = await _request(part);
+      final apply = await _request(part, (applyCounts) {
+        if (!mounted || id != _requests[part]) return;
+        setState(() {
+          applyCounts();
+          _countsShown[part] = period;
+        });
+      });
       if (!mounted || id != _requests[part]) return;
       setState(() {
         apply();
@@ -573,7 +618,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }
 
   /// Mengambil data satu bagian; hasilnya fungsi yang memasangnya ke state.
-  Future<VoidCallback> _request(_Part part) async {
+  Future<VoidCallback> _request(
+    _Part part,
+    void Function(VoidCallback) applyCounts,
+  ) async {
     final user = ref.read(authProvider).user;
     final isManager = user?.jabatan.toUpperCase() == 'MANAGER';
     final now = DateTime.now();
@@ -596,40 +644,34 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         final repo = ref.read(permintaanHargaRepositoryProvider);
         final start = _getRangeStart(_phMonth, _phYear);
         final end = _getRangeEnd(_phMonth, _phYear);
-        final (counts, list) = await (
-          repo.getStatusCounts(startDate: start, endDate: end),
+        final (_, list) = await (
+          repo.getStatusCounts(startDate: start, endDate: end)
+              .then((counts) => applyCounts(() => _phStatusCounts = counts)),
           repo.getList(startDate: start, endDate: end),
         ).wait;
-        return () {
-          _phStatusCounts = counts;
-          _recentPh = list.take(3).toList();
-        };
+        return () => _recentPh = list.take(3).toList();
 
       case _Part.penawaran:
         final repo = ref.read(trackingRepositoryProvider);
         final start = _getRangeStart(_penawaranMonth, _penawaranYear);
         final end = _getRangeEnd(_penawaranMonth, _penawaranYear);
-        final (counts, list) = await (
-          repo.getTrackingPenawaranStatusCounts(startDate: start, endDate: end),
+        final (_, list) = await (
+          repo.getTrackingPenawaranStatusCounts(startDate: start, endDate: end)
+              .then((counts) => applyCounts(() => _penawaranStatusCounts = counts)),
           repo.getTrackingPenawaranList(startDate: start, endDate: end),
         ).wait;
-        return () {
-          _penawaranStatusCounts = counts;
-          _recentPenawaran = list.take(3).toList();
-        };
+        return () => _recentPenawaran = list.take(3).toList();
 
       case _Part.spk:
         final repo = ref.read(trackingRepositoryProvider);
         final start = _getRangeStart(_spkMonth, _spkYear);
         final end = _getRangeEnd(_spkMonth, _spkYear);
-        final (counts, list) = await (
-          repo.getTrackingSpkStatusCounts(startDate: start, endDate: end),
+        final (_, list) = await (
+          repo.getTrackingSpkStatusCounts(startDate: start, endDate: end)
+              .then((counts) => applyCounts(() => _spkStatusCounts = counts)),
           repo.getTrackingSpkList(startDate: start, endDate: end),
         ).wait;
-        return () {
-          _spkStatusCounts = counts;
-          _recentSpk = list.take(3).toList();
-        };
+        return () => _recentSpk = list.take(3).toList();
 
       case _Part.achievement:
         final rows = await ref
@@ -666,8 +708,34 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         if (!isManager) return () {};
         final list = await ref
             .read(penawaranRepositoryProvider)
-            .getPenawaranList(approvalStatus: 'UNAPPROVED', limit: 100);
+            .getPenawaranList(
+              startDate: _getRangeStart(now.month, now.year),
+              endDate: _getRangeEnd(now.month, now.year),
+              approvalStatus: 'UNAPPROVED',
+              limit: 300, // batas atas backend
+            );
         return () => _unapprovedPenawaranCount = list.length;
+
+      case _Part.map:
+        final list = await ref
+            .read(mapRepositoryProvider)
+            .getBrowseList(
+              startDate: _getRangeStart(now.month, now.year),
+              endDate: _getRangeEnd(now.month, now.year),
+            );
+        final closed = list.where((e) => e.isClosed).length;
+        return () =>
+            _mapCounts = (open: list.length - closed, closed: closed);
+
+      case _Part.so:
+        final list = await ref
+            .read(salesOrderRepositoryProvider)
+            .getBrowseList(
+              startDate: _getRangeStart(now.month, now.year),
+              endDate: _getRangeEnd(now.month, now.year),
+            );
+        final closed = list.where((e) => e.isClosed).length;
+        return () => _soCounts = (open: list.length - closed, closed: closed);
     }
   }
 
@@ -889,7 +957,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                             icon: Icons.schedule,
                             color: const Color(0xFF6B7280),
                             label: 'Belum',
-                            count: _missing(_Part.ph)
+                            count: _countMissing(_Part.ph)
                                 ? null
                                 : _phStatusCounts['BELUM'] ?? 0,
                             onTap: () {
@@ -901,7 +969,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                             icon: Icons.description,
                             color: const Color(0xFFDC2626),
                             label: 'Minta',
-                            count: _missing(_Part.ph)
+                            count: _countMissing(_Part.ph)
                                 ? null
                                 : _phStatusCounts['MINTA'] ?? 0,
                             onTap: () {
@@ -913,7 +981,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                             icon: Icons.hourglass_empty,
                             color: const Color(0xFF16A34A),
                             label: 'Wait',
-                            count: _missing(_Part.ph)
+                            count: _countMissing(_Part.ph)
                                 ? null
                                 : _phStatusCounts['WAIT'] ?? 0,
                             onTap: () {
@@ -925,7 +993,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                             icon: Icons.handshake,
                             color: const Color(0xFF6B21A8),
                             label: 'Nego',
-                            count: _missing(_Part.ph)
+                            count: _countMissing(_Part.ph)
                                 ? null
                                 : _phStatusCounts['NEGO'] ?? 0,
                             onTap: () {
@@ -937,7 +1005,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                             icon: Icons.check_circle,
                             color: const Color(0xFF18181B),
                             label: 'Done',
-                            count: _missing(_Part.ph)
+                            count: _countMissing(_Part.ph)
                                 ? null
                                 : _phStatusCounts['DONE'] ?? 0,
                             onTap: () {
@@ -949,7 +1017,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                             icon: Icons.cancel,
                             color: const Color(0xFF2563EB),
                             label: 'Cancel',
-                            count: _missing(_Part.ph)
+                            count: _countMissing(_Part.ph)
                                 ? null
                                 : _phStatusCounts['CANCEL'] ?? 0,
                             onTap: () {
@@ -968,7 +1036,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                           _buildStatusItemRow(
                             dotColor: const Color(0xFFEF4444),
                             label: 'OPEN',
-                            count: _missing(_Part.penawaran)
+                            count: _countMissing(_Part.penawaran)
                                 ? null
                                 : _penawaranStatusCounts['OPEN'] ?? 0,
                             onTap: () {
@@ -979,7 +1047,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                           _buildStatusItemRow(
                             dotColor: const Color(0xFF3B82F6),
                             label: 'PARSIAL',
-                            count: _missing(_Part.penawaran)
+                            count: _countMissing(_Part.penawaran)
                                 ? null
                                 : _penawaranStatusCounts['PARSIAL'] ?? 0,
                             onTap: () {
@@ -990,7 +1058,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                           _buildStatusItemRow(
                             dotColor: const Color(0xFF10B981),
                             label: 'CLOSE',
-                            count: _missing(_Part.penawaran)
+                            count: _countMissing(_Part.penawaran)
                                 ? null
                                 : _penawaranStatusCounts['CLOSE'] ?? 0,
                             onTap: () {
@@ -1024,6 +1092,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                             ),
                           ],
 
+                          // MAP & SO (bulan berjalan)
+                          ..._buildOpenCloseSection(
+                            dialogCtx,
+                            title: 'MAP (bulan ini)',
+                            route: '/map',
+                            part: _Part.map,
+                            counts: _mapCounts,
+                          ),
+                          ..._buildOpenCloseSection(
+                            dialogCtx,
+                            title: 'Sales Order (bulan ini)',
+                            route: '/so',
+                            part: _Part.so,
+                            counts: _soCounts,
+                          ),
+
                           // 4. Tracking SPK
                           const SizedBox(height: 16),
                           _buildModalSectionHeader(
@@ -1034,7 +1118,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                           _buildStatusItemRow(
                             dotColor: const Color(0xFFEF4444),
                             label: 'OPEN',
-                            count: _missing(_Part.spk)
+                            count: _countMissing(_Part.spk)
                                 ? null
                                 : _spkStatusCounts['BELUM'] ?? 0,
                             onTap: () {
@@ -1045,7 +1129,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                           _buildStatusItemRow(
                             dotColor: const Color(0xFFF59E0B),
                             label: 'PROSES',
-                            count: _missing(_Part.spk)
+                            count: _countMissing(_Part.spk)
                                 ? null
                                 : _spkStatusCounts['PROSES'] ?? 0,
                             onTap: () {
@@ -1056,7 +1140,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                           _buildStatusItemRow(
                             dotColor: const Color(0xFF10B981),
                             label: 'CLOSE',
-                            count: _missing(_Part.spk)
+                            count: _countMissing(_Part.spk)
                                 ? null
                                 : _spkStatusCounts['SUDAH'] ?? 0,
                             onTap: () {
@@ -1103,6 +1187,41 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         );
       },
     );
+  }
+
+  List<Widget> _buildOpenCloseSection(
+    BuildContext dialogCtx, {
+    required String title,
+    required String route,
+    required _Part part,
+    required ({int open, int closed}) counts,
+  }) {
+    final missing = _missing(part);
+    void buka() {
+      Navigator.pop(dialogCtx);
+      context.push(route);
+    }
+
+    return [
+      const SizedBox(height: 16),
+      _buildModalSectionHeader(
+        title: title,
+        totalBadge: missing ? 0 : counts.open,
+      ),
+      const SizedBox(height: 6),
+      _buildStatusItemRow(
+        dotColor: const Color(0xFFEF4444),
+        label: 'OPEN',
+        count: missing ? null : counts.open,
+        onTap: buka,
+      ),
+      _buildStatusItemRow(
+        dotColor: const Color(0xFF10B981),
+        label: 'CLOSE',
+        count: missing ? null : counts.closed,
+        onTap: buka,
+      ),
+    ];
   }
 
   Widget _buildModalSectionHeader({
@@ -1735,7 +1854,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       children: [
         Expanded(
           child: _buildQuickStatCard(
-            number: _missing(_Part.ph) ? '—' : '$_totalActivePH',
+            number: _countMissing(_Part.ph) ? '—' : '$_totalActivePH',
             label: 'PH Pending',
             color: const Color(0xFFEF4444),
             onTap: () => context.push('/permintaan-harga'),
@@ -1745,7 +1864,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         const SizedBox(width: 10),
         Expanded(
           child: _buildQuickStatCard(
-            number: _missing(_Part.penawaran) ? '—' : '$_totalActivePenawaran',
+            number: _countMissing(_Part.penawaran) ? '—' : '$_totalActivePenawaran',
             label: 'Penawaran Open',
             color: const Color(0xFF3B82F6),
             onTap: () => context.push('/penawaran'),
@@ -1755,7 +1874,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         const SizedBox(width: 10),
         Expanded(
           child: _buildQuickStatCard(
-            number: _missing(_Part.spk) ? '—' : '$_totalActiveSpk',
+            number: _countMissing(_Part.spk) ? '—' : '$_totalActiveSpk',
             label: 'SPK Open',
             color: const Color(0xFF10B981),
             onTap: () => context.push('/tracking-spk'),
@@ -3885,6 +4004,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                               : _totalActivePenawaran;
                         } else if (title == 'Tracking Penawaran') {
                           badgeCount = _totalActivePenawaran;
+                        } else if (title == 'Memo Approval (MAP)') {
+                          badgeCount = _openMap;
+                        } else if (title == 'Sales Order (SO)') {
+                          badgeCount = _openSo;
                         } else if (title == 'Tracking SPK') {
                           badgeCount = _totalActiveSpk;
                         }
@@ -4128,11 +4251,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   _buildRailIconButton(
                     icon: Icons.assignment_turned_in_outlined,
                     tooltip: 'Memo Approval (MAP)',
+                    badgeCount: _openMap,
                     onTap: () => context.push('/map'),
                   ),
                   _buildRailIconButton(
                     icon: Icons.shopping_bag_outlined,
                     tooltip: 'Sales Order (SO)',
+                    badgeCount: _openSo,
                     onTap: () => context.push('/so'),
                   ),
                   _buildRailCategoryDivider(),
@@ -5208,6 +5333,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                 : _totalActivePenawaran;
                           } else if (title == 'Tracking Penawaran') {
                             badgeCount = _totalActivePenawaran;
+                          } else if (title == 'Memo Approval (MAP)') {
+                            badgeCount = _openMap;
+                          } else if (title == 'Sales Order (SO)') {
+                            badgeCount = _openSo;
                           } else if (title == 'Tracking SPK') {
                             badgeCount = _totalActiveSpk;
                           }
