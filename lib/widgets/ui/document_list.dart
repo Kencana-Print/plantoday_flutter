@@ -306,3 +306,72 @@ class ResponsiveColumnsSliver extends StatelessWidget {
     );
   }
 }
+
+/// Chip filter status dokumen. Nilai: 'ALL', 'OPEN', atau 'CLOSED'.
+class OpenClosedFilter extends StatelessWidget {
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  const OpenClosedFilter({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
+
+  static const _options = [
+    ('ALL', 'Semua Status', Color(0xFF4F46E5)),
+    ('OPEN', 'Open', Color(0xFF15803D)),
+    ('CLOSED', 'Closed', Color(0xFFDC2626)),
+  ];
+
+  static bool matches(String filter, {required bool isClosed}) =>
+      filter == 'ALL' || (filter == 'CLOSED') == isClosed;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final (key, label, color) in _options)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: ChoiceChip(
+                label: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (key != 'ALL') ...[
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: value == key ? Colors.white : color,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                    ],
+                    Text(label),
+                  ],
+                ),
+                selected: value == key,
+                showCheckmark: false,
+                selectedColor: color,
+                backgroundColor: color.withValues(alpha: 0.08),
+                side: BorderSide(
+                  color: value == key ? color : color.withValues(alpha: 0.3),
+                  width: 1.2,
+                ),
+                labelStyle: TextStyle(
+                  color: value == key ? Colors.white : color,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 11,
+                ),
+                onSelected: (_) => onChanged(key),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

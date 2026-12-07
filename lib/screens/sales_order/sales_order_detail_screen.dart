@@ -118,14 +118,7 @@ class _SalesOrderDetailScreenState
       DetailSectionCard(
         title: 'Harga & Jumlah',
         children: [
-          DetailCellGrid([
-            DetailCell(
-              'Harga Jual',
-              FormatHelper.currency(d.harga),
-              highlight: true,
-            ),
-            DetailCell('Harga Riil', FormatHelper.currency(d.hargaRiil)),
-          ]),
+          _buildHargaRow(d),
           const SizedBox(height: 10),
           _buildQtyRow(d),
         ],
@@ -262,6 +255,32 @@ class _SalesOrderDetailScreenState
         ),
         const SizedBox(height: 12),
         DetailCell('Tanggal Order', formatDetailDate(d.tanggal)),
+      ],
+    );
+  }
+
+  Widget _buildHargaRow(SalesOrderDetailData d) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: DetailCell(
+            'Harga Jual',
+            FormatHelper.currency(d.harga),
+            highlight: true,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: DetailCell('Harga Riil', FormatHelper.currency(d.hargaRiil)),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: DetailCell(
+            'Harga Fee',
+            FormatHelper.currency(d.harga - d.hargaRiil),
+          ),
+        ),
       ],
     );
   }

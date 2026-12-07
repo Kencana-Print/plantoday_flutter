@@ -1293,7 +1293,7 @@ class _PermintaanHargaDetailScreenState
                 child: WebSafeNetworkImage(
                   imageUrl: imageUrl,
                   fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) {
+                  missingBuilder: (_) {
                     WidgetsBinding.instance.addPostFrameCallback((_) {
                       if (mounted) {
                         setState(() {
@@ -1304,10 +1304,7 @@ class _PermintaanHargaDetailScreenState
                     });
                     return const SizedBox.shrink();
                   },
-                ),
-              ),
-              Positioned.fill(
-                child: Material(
+                  overlay: Material(
                   color: Colors.transparent,
                   child: InkWell(
                     onTap: () {
@@ -1398,6 +1395,7 @@ class _PermintaanHargaDetailScreenState
                       ),
                     ),
                   ),
+                ),
                 ),
               ),
             ],

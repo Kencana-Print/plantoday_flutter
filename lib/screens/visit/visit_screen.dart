@@ -604,12 +604,6 @@ class _VisitScreenState extends ConsumerState<VisitScreen>
               child: WebSafeNetworkImage(
                 imageUrl: resolvedUrl,
                 fit: BoxFit.contain,
-                errorBuilder: (context, error, stackTrace) => Container(
-                  height: 200,
-                  color: Colors.white,
-                  alignment: Alignment.center,
-                  child: const Text('Gagal memuat foto'),
-                ),
               ),
             ),
             IconButton(

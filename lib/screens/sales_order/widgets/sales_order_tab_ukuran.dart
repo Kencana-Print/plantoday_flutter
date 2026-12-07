@@ -8,6 +8,7 @@ import '../../../models/sales_order_model.dart';
 import '../../../widgets/form_flow_helper.dart';
 import '../../../widgets/nomor_po_field.dart';
 import '../../../widgets/ui/app_card.dart';
+import '../../../widgets/web_safe_network_image.dart';
 
 class SalesOrderTabUkuran extends StatefulWidget {
   final List<SalesOrderSizeItem> sizes;
@@ -427,11 +428,11 @@ class _SalesOrderTabUkuranState extends State<SalesOrderTabUkuran> {
                       form['Nomor']?.toString().isNotEmpty == true) ...[
                     ClipRRect(
                       borderRadius: BorderRadius.circular(8),
-                      child: Image.network(
-                        form['AccImageUrl']?.toString() ?? '',
+                      child: WebSafeNetworkImage(
+                        imageUrl: form['AccImageUrl']?.toString() ?? '',
                         height: 140,
                         fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                        missingBuilder: (_) => const SizedBox.shrink(),
                       ),
                     ),
                   ],

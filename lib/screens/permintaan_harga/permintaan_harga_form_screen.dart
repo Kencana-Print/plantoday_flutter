@@ -17,8 +17,10 @@ import '../../models/permintaan_harga_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../repositories/permintaan_harga_repository.dart';
 import '../../widgets/customer_picker_modal.dart';
+import '../../widgets/form_confirm_dialog.dart';
 import '../../widgets/ui/app_button.dart';
 import '../../widgets/ui/app_card.dart';
+import '../../widgets/ui/detail_widgets.dart' show showDetailImageZoom;
 import '../../widgets/web_safe_network_image.dart';
 
 class _DecimalTextInputFormatter extends TextInputFormatter {
@@ -152,18 +154,46 @@ num _toNumAny(dynamic val, [num fallback = 0]) {
       fallback;
 }
 
-class PermintaanHargaFormScreen extends ConsumerStatefulWidget {
+class PermintaanHargaFormScreen extends StatefulWidget {
   final PermintaanHargaDetail? initialDetail;
 
   const PermintaanHargaFormScreen({super.key, this.initialDetail});
 
   @override
-  ConsumerState<PermintaanHargaFormScreen> createState() =>
+  State<PermintaanHargaFormScreen> createState() => _FormResetState();
+}
+
+class _FormResetState extends State<PermintaanHargaFormScreen> {
+  // Reset membuat ulang seluruh State formulir, sehingga tidak ada isian,
+  // hasil kalkulasi, atau foto yang tertinggal.
+  int _version = 0;
+
+  @override
+  Widget build(BuildContext context) => _PermintaanHargaForm(
+    key: ValueKey(_version),
+    initialDetail: widget.initialDetail,
+    onReset: () => setState(() => _version++),
+  );
+}
+
+class _PermintaanHargaForm extends ConsumerStatefulWidget {
+  final PermintaanHargaDetail? initialDetail;
+
+  final VoidCallback onReset;
+
+  const _PermintaanHargaForm({
+    super.key,
+    this.initialDetail,
+    required this.onReset,
+  });
+
+  @override
+  ConsumerState<_PermintaanHargaForm> createState() =>
       _PermintaanHargaFormScreenState();
 }
 
 class _PermintaanHargaFormScreenState
-    extends ConsumerState<PermintaanHargaFormScreen> {
+    extends ConsumerState<_PermintaanHargaForm> {
   final _formKey = GlobalKey<FormState>();
   final _scrollController = ScrollController();
 
@@ -202,8 +232,8 @@ class _PermintaanHargaFormScreenState
 
   // SPANDUK (Divisi 1)
   String _spandukMetode = 'MANUAL'; // 'MANUAL' | 'MACHINE'
-  double _spandukLebar = 90.0; // cm
-  String _spandukJenisKain = 'POLYESTER 50/36';
+  double _spandukLebar = 0; // cm
+  String _spandukJenisKain = '';
   final _panjangController = TextEditingController(); // mtr
   final _lebarController = TextEditingController(
     text: '90',
@@ -215,7 +245,8 @@ class _PermintaanHargaFormScreenState
 
   // MMT (Divisi 5)
   String _mmtKategori = 'VYNIL'; // 'VYNIL' | 'HI-RES' | 'STICKER'
-  String _mmtBahanKode = '260';
+  String _mmtBahanKode = '';
+  bool _loadingOptions = true;
   String _mmtToppingKode = '';
   final _mmtToppingQtyController = TextEditingController(text: '1');
   bool _mmtIsNetto = false;
@@ -271,6 +302,9 @@ class _PermintaanHargaFormScreenState
   bool _garmenLoadingKain = false;
   List<Map<String, dynamic>> _garmenTambahanMaster = [];
   List<Map<String, dynamic>> _garmenCetakMaster = [];
+  bool _garmenKainFailed = false;
+  bool _garmenTambahanFailed = false;
+  bool _garmenCetakFailed = false;
   final List<Map<String, dynamic>> _garmenSelectedTambahan = [];
   final List<Map<String, dynamic>> _garmenSelectedCetak = [];
   Map<String, dynamic>? _garmenCalcResult;
@@ -285,8 +319,6 @@ class _PermintaanHargaFormScreenState
   // Kalkulator DTF / Bordir Garmen
   final _dtfBordirPanjangController = TextEditingController();
   final _dtfBordirLebarController = TextEditingController();
-  final _dtfTarifCmController = TextEditingController();
-  final _bordirTarifCmController = TextEditingController();
 
   // State Modal Cetak Garmen (disimpan di State utama agar tidak ter-reset saat resize / keyboard muncul di Web Browser)
   String _garmenCetakActiveCategory =
@@ -322,62 +354,36 @@ class _PermintaanHargaFormScreenState
   }
 
   // --- SPANDUK MASTER OPTIONS GETTERS & HANDLERS (Identik React Native) ---
-  List<String> get _availableSpandukMetode {
-    final spandukList = _masterOptions?['spanduk'] as List<dynamic>?;
-    if (spandukList != null && spandukList.isNotEmpty) {
-      final list = spandukList
-          .map((s) => s['metode']?.toString().trim().toUpperCase() ?? '')
-          .where((m) => m.isNotEmpty)
-          .toSet()
-          .toList();
-      if (list.isNotEmpty) return list;
-    }
-    return ['MANUAL', 'MACHINE'];
-  }
+  // Hanya dari master `tmintaharga_spanduk`; kosong bila belum/gagal dimuat.
+  Iterable<dynamic> get _spandukMaster =>
+      (_masterOptions?['spanduk'] as List<dynamic>?) ?? const [];
 
-  List<String> get _availableSpandukKain {
-    final spandukList = _masterOptions?['spanduk'] as List<dynamic>?;
-    if (spandukList != null && spandukList.isNotEmpty) {
-      final filtered = spandukList
-          .where(
-            (s) =>
-                (s['metode']?.toString().trim().toUpperCase() ?? '') ==
-                _spandukMetode.toUpperCase(),
-          )
-          .map((s) => s['jenis_kain']?.toString().trim() ?? '')
-          .where((k) => k.isNotEmpty)
-          .toSet()
-          .toList();
-      if (filtered.isNotEmpty) return filtered;
-    }
-    if (_spandukMetode.toUpperCase() == 'MACHINE') {
-      return ['POLYESTER 50/36', 'OPTIC 70/40'];
-    }
-    return ['POLYESTER 50/36', 'OPTIC 70/40', 'TC 60/44'];
-  }
+  String _spandukField(dynamic s, String key) =>
+      s[key]?.toString().trim().toUpperCase() ?? '';
+
+  List<String> get _availableSpandukMetode => {
+    for (final s in _spandukMaster)
+      if (_spandukField(s, 'metode').isNotEmpty) _spandukField(s, 'metode'),
+  }.toList();
+
+  List<String> get _availableSpandukKain => {
+    for (final s in _spandukMaster)
+      if (_spandukField(s, 'metode') == _spandukMetode.toUpperCase() &&
+          (s['jenis_kain']?.toString().trim() ?? '').isNotEmpty)
+        s['jenis_kain'].toString().trim(),
+  }.toList();
 
   List<double> get _availableSpandukLebar {
-    final selectedKain = _spandukJenisKain.trim().toUpperCase();
-    final spandukList = _masterOptions?['spanduk'] as List<dynamic>?;
-    if (spandukList != null && spandukList.isNotEmpty) {
-      final filtered = spandukList
-          .where((s) {
-            final m = s['metode']?.toString().trim().toUpperCase() ?? '';
-            final k = s['jenis_kain']?.toString().trim().toUpperCase() ?? '';
-            return m == _spandukMetode.toUpperCase() && k == selectedKain;
-          })
-          .map((s) {
-            final leb = s['lebar'];
-            if (leb is num) return leb.toDouble();
-            return double.tryParse(leb?.toString() ?? '') ?? 0.0;
-          })
-          .where((l) => l > 0)
-          .toSet()
-          .toList();
-      filtered.sort();
-      if (filtered.isNotEmpty) return filtered;
-    }
-    return [90.0, 115.0];
+    final kain = _spandukJenisKain.trim().toUpperCase();
+    // Kain custom atau belum dipilih: tawarkan semua lebar metode ini.
+    final anyKain = _isCustomBahan || kain.isEmpty;
+    final lebar = {
+      for (final s in _spandukMaster)
+        if (_spandukField(s, 'metode') == _spandukMetode.toUpperCase() &&
+            (anyKain || _spandukField(s, 'jenis_kain') == kain))
+          double.tryParse(s['lebar']?.toString() ?? '') ?? 0.0,
+    }.where((l) => l > 0).toList();
+    return lebar..sort();
   }
 
   bool get _isManualSpandukNotAllowed {
@@ -452,6 +458,7 @@ class _PermintaanHargaFormScreenState
   String? _imageName;
   int? _imageSizeBytes;
   String? _existingImageUrl;
+  bool _removeExistingImage = false; // dihapus di server saat disimpan
   final ImagePicker _picker = ImagePicker();
 
   bool _isSubmitting = false;
@@ -608,13 +615,6 @@ class _PermintaanHargaFormScreenState
           _mmtKategori = 'STICKER';
         } else {
           _mmtKategori = 'VYNIL';
-        }
-        for (final b in _currentMmtBahanOptions) {
-          if (upperKain.contains(b['kode']!.toUpperCase()) ||
-              upperKain.contains(b['nama']!.toUpperCase())) {
-            _mmtBahanKode = b['kode']!;
-            break;
-          }
         }
       }
 
@@ -788,8 +788,6 @@ class _PermintaanHargaFormScreenState
     _mmtAlasanNettoController.dispose();
     _dtfBordirPanjangController.dispose();
     _dtfBordirLebarController.dispose();
-    _dtfTarifCmController.dispose();
-    _bordirTarifCmController.dispose();
     _namaDaerahKirimController.dispose();
     _customOngkirValController.dispose();
     _keteranganKalkulasiController.dispose();
@@ -800,6 +798,7 @@ class _PermintaanHargaFormScreenState
   }
 
   Future<void> _loadMasterOptions() async {
+    if (!_loadingOptions) setState(() => _loadingOptions = true);
     try {
       final repo = ref.read(permintaanHargaRepositoryProvider);
       final opts = await repo.getKalkulasiOptions();
@@ -807,7 +806,17 @@ class _PermintaanHargaFormScreenState
         setState(() {
           _masterOptions = opts;
 
+          final savedKain = widget.initialDetail?.kain ?? '';
+          if (_selectedDivisi == '5' && _mmtBahanKode.isEmpty) {
+            _matchMmtBahanFromKain(savedKain);
+          }
+
           if (_selectedDivisi == '1') {
+            final metode = _availableSpandukMetode;
+            if (metode.isNotEmpty &&
+                !metode.contains(_spandukMetode.toUpperCase())) {
+              _spandukMetode = metode.first;
+            }
             final availableKain = _availableSpandukKain;
             if (!availableKain.any(
               (k) => k.toUpperCase() == _spandukJenisKain.toUpperCase(),
@@ -875,29 +884,54 @@ class _PermintaanHargaFormScreenState
       if (_selectedDivisi == '4') {
         _loadGarmenLookups();
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _loadingOptions = false);
+    }
+  }
+
+  Future<List<Map<String, dynamic>>?> _orNull(
+    Future<List<Map<String, dynamic>>> request,
+  ) async {
+    try {
+      return await request;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> _loadGarmenLookups() async {
     setState(() => _garmenLoadingKain = true);
     try {
       final repo = ref.read(permintaanHargaRepositoryProvider);
-      final kain = await repo.getJenisKainLookup(_garmenKodeModel);
-      final tambahan = await repo.getTambahanLookup({
-        'jenisKain': _garmenJenisKain,
-        'kodeModel': _garmenKodeModel,
-        'kategori': _garmenKategoriKain,
-        'qty': _toNumCurrency(_qtyController.text),
-      });
-      final cetak = await repo.getCetakLookup({
-        'jenisKain': _garmenJenisKain,
-        'kategori': _garmenKategoriKain,
-      });
+      final kainResult = await _orNull(
+        repo.getJenisKainLookup(_garmenKodeModel),
+      );
+      final tambahanResult = await _orNull(
+        repo.getTambahanLookup({
+          'jenisKain': _garmenJenisKain,
+          'kodeModel': _garmenKodeModel,
+          'kategori': _garmenKategoriKain,
+          'qty': _toNumCurrency(_qtyController.text),
+        }),
+      );
+      final cetakResult = await _orNull(
+        repo.getCetakLookup({
+          'jenisKain': _garmenJenisKain,
+          'kategori': _garmenKategoriKain,
+        }),
+      );
+      final kain = kainResult ?? [];
+      final tambahan = tambahanResult ?? [];
+      final cetak = cetakResult ?? [];
       if (mounted) {
         setState(() {
           _garmenKainList = kain;
           _garmenTambahanMaster = tambahan;
           _garmenCetakMaster = cetak;
+          _garmenKainFailed = kainResult == null;
+          _garmenTambahanFailed = tambahanResult == null;
+          _garmenCetakFailed = cetakResult == null;
           _garmenLoadingKain = false;
 
           // Sinkronkan item cetak terpilih jika ada di master baru
@@ -960,31 +994,7 @@ class _PermintaanHargaFormScreenState
       if (!mounted) return;
       setState(() {
         _garmenCetakMaster = cetak;
-
-        // Sinkronkan tarif paten DTF & Bordir dari database kencanaprint.tmintaharga_biaya
-        final dtfItem = cetak.firstWhere(
-          (c) =>
-              (c['mhb_jenis'] ?? c['jenis'] ?? '').toString().toUpperCase() ==
-              'DTF',
-          orElse: () => <String, dynamic>{},
-        );
-        if (dtfItem['mhb_cm'] != null) {
-          _dtfTarifCmController.text = dtfItem['mhb_cm'].toString();
-        } else if (_dtfTarifCmController.text.isEmpty) {
-          _dtfTarifCmController.text = '25';
-        }
-
-        final bordirItem = cetak.firstWhere(
-          (c) =>
-              (c['mhb_jenis'] ?? c['jenis'] ?? '').toString().toUpperCase() ==
-              'BORDIR',
-          orElse: () => <String, dynamic>{},
-        );
-        if (bordirItem['mhb_cm'] != null) {
-          _bordirTarifCmController.text = bordirItem['mhb_cm'].toString();
-        } else if (_bordirTarifCmController.text.isEmpty) {
-          _bordirTarifCmController.text = '90';
-        }
+        _garmenCetakFailed = false;
 
         // Sinkronkan item cetak terpilih jika ada di master baru
         for (int i = 0; i < _garmenSelectedCetak.length; i++) {
@@ -1004,7 +1014,9 @@ class _PermintaanHargaFormScreenState
           }
         }
       });
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) setState(() => _garmenCetakFailed = true);
+    }
   }
 
   Future<void> _loadGarmenTambahanOptions() async {
@@ -1027,6 +1039,7 @@ class _PermintaanHargaFormScreenState
       if (!mounted) return;
       setState(() {
         _garmenTambahanMaster = data;
+        _garmenTambahanFailed = false;
         for (int i = 0; i < _garmenSelectedTambahan.length; i++) {
           final selected = _garmenSelectedTambahan[i];
           final masterItem = data.firstWhere(
@@ -1042,7 +1055,9 @@ class _PermintaanHargaFormScreenState
           }
         }
       });
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) setState(() => _garmenTambahanFailed = true);
+    }
   }
 
   Future<void> _fetchCustomerHistory(String cusKode) async {
@@ -1903,6 +1918,22 @@ class _PermintaanHargaFormScreenState
     }
   }
 
+  Future<void> _confirmRemoveExistingImage() async {
+    final ok = await showFormConfirmDialog(
+      context,
+      title: 'Hapus Foto?',
+      subtitle:
+          'Foto dihapus saat perubahan disimpan, dan ikut hilang di Manksi.',
+      icon: Icons.delete_outline_rounded,
+      iconColor: const Color(0xFFDC2626),
+      iconBgColor: const Color(0xFFFEE2E2),
+      summaryItems: const [],
+      confirmText: 'Hapus',
+      confirmColor: const Color(0xFFDC2626),
+    );
+    if (ok && mounted) setState(() => _removeExistingImage = true);
+  }
+
   // --- VALIDASI SPESIFIKASI STEP 1 ---
   String? _validateSpesifikasiInput() {
     if (_customerNamaController.text.trim().isEmpty) {
@@ -1944,6 +1975,9 @@ class _PermintaanHargaFormScreenState
       if (!_isCustomBahan && _spandukMetode.trim().isEmpty) {
         return 'Metode cetak spanduk wajib dipilih (Manual atau Machine)';
       }
+      if (!_isCustomBahan && _availableSpandukKain.isEmpty) {
+        return 'Data Spanduk belum termuat. Tekan Coba Lagi pada metode cetak';
+      }
       if (!_isCustomBahan && _spandukJenisKain.trim().isEmpty) {
         return 'Jenis kain spanduk wajib dipilih';
       }
@@ -1967,6 +2001,9 @@ class _PermintaanHargaFormScreenState
     else if (_selectedDivisi == '5') {
       if (!_isCustomBahan && _mmtKategori.trim().isEmpty) {
         return 'Kategori MMT wajib dipilih';
+      }
+      if (!_isCustomBahan && _currentMmtBahanOptions.isEmpty) {
+        return 'Data bahan MMT belum termuat. Tekan Coba Lagi pada pilihan bahan';
       }
       if (!_isCustomBahan && _mmtBahanKode.trim().isEmpty) {
         return 'Pilihan bahan MMT wajib dipilih';
@@ -2658,6 +2695,12 @@ class _PermintaanHargaFormScreenState
       }
     }
 
+    // Foto pengganti menimpa file lama, jadi hapus hanya bila tidak ada pengganti.
+    bool isImageDeleteSuccess = true;
+    if (isSuccess && _removeExistingImage && _imageBytes == null) {
+      isImageDeleteSuccess = await repo.deleteImage(targetNomor);
+    }
+
     bool isImageUploadSuccess = true;
     if (isSuccess && _imageBytes != null && targetNomor.isNotEmpty) {
       try {
@@ -2706,6 +2749,12 @@ class _PermintaanHargaFormScreenState
                               : 'Permintaan harga berhasil disimpan')));
 
         AppToast.success(context, successMessage);
+        if (!isImageDeleteSuccess) {
+          AppToast.warning(
+            context,
+            'Data tersimpan, namun foto lama gagal dihapus. Coba lagi lewat menu Edit.',
+          );
+        }
         if (!isImageUploadSuccess) {
           AppToast.warning(
             context,
@@ -2758,6 +2807,17 @@ class _PermintaanHargaFormScreenState
           ),
           onPressed: () => context.pop(),
         ),
+        actions: [
+          TextButton.icon(
+            onPressed: _isSubmitting ? null : _confirmReset,
+            style: TextButton.styleFrom(
+              foregroundColor: const Color(0xFFDC2626),
+            ),
+            icon: const Icon(Icons.restart_alt_rounded, size: 18),
+            label: const Text('Reset'),
+          ),
+          const SizedBox(width: 4),
+        ],
       ),
       body: SafeArea(
         child: Column(
@@ -2804,6 +2864,23 @@ class _PermintaanHargaFormScreenState
         ),
       ),
     );
+  }
+
+  Future<void> _confirmReset() async {
+    final ok = await showFormConfirmDialog(
+      context,
+      title: 'Reset Isian?',
+      subtitle: _isEditMode
+          ? 'Perubahan yang belum disimpan dibuang dan formulir kembali ke data tersimpan.'
+          : 'Semua isian, hasil kalkulasi, dan foto yang dipilih akan dikosongkan.',
+      icon: Icons.restart_alt_rounded,
+      iconColor: const Color(0xFFDC2626),
+      iconBgColor: const Color(0xFFFEE2E2),
+      summaryItems: const [],
+      confirmText: 'Reset',
+      confirmColor: const Color(0xFFDC2626),
+    );
+    if (ok && mounted) widget.onReset();
   }
 
   // --- STEPPER BAR WIDGET ---
@@ -4367,6 +4444,8 @@ class _PermintaanHargaFormScreenState
             ),
           ),
           const SizedBox(height: 6),
+          if (_availableSpandukMetode.isEmpty)
+            _buildMasterNotice('data Spanduk'),
           Row(
             children: _availableSpandukMetode.map((met) {
               final isSel = _spandukMetode.toUpperCase() == met.toUpperCase();
@@ -5022,6 +5101,8 @@ class _PermintaanHargaFormScreenState
               ),
               onChanged: (_) => setState(() {}),
             ),
+          ] else if (_currentMmtBahanOptions.isEmpty) ...[
+            _buildMasterNotice('bahan MMT'),
           ] else ...[
             Wrap(
               spacing: 8,
@@ -8169,6 +8250,26 @@ class _PermintaanHargaFormScreenState
     );
   }
 
+  /// Ketuk di mana saja pada pratinjau untuk memperbesar.
+  Widget _zoomOverlay(VoidCallback onTap) => Tooltip(
+    message: 'Perbesar foto',
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: const Align(
+        alignment: Alignment.topLeft,
+        child: Padding(
+          padding: EdgeInsets.all(6),
+          child: CircleAvatar(
+            radius: 14,
+            backgroundColor: Colors.black54,
+            child: Icon(Icons.zoom_in_rounded, size: 18, color: Colors.white),
+          ),
+        ),
+      ),
+    ),
+  );
+
   Widget _buildPhotoUploadSection() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -8215,6 +8316,16 @@ class _PermintaanHargaFormScreenState
                   fit: BoxFit.cover,
                 ),
               ),
+              Positioned.fill(
+                child: _zoomOverlay(
+                  () => showDetailImageZoom(
+                    context,
+                    '',
+                    'Foto Contoh Produk',
+                    bytes: _imageBytes,
+                  ),
+                ),
+              ),
               Positioned(
                 top: 6,
                 right: 6,
@@ -8258,7 +8369,9 @@ class _PermintaanHargaFormScreenState
               ),
             ],
           )
-        else if (_existingImageUrl != null && _existingImageUrl!.isNotEmpty)
+        else if (!_removeExistingImage &&
+            _existingImageUrl != null &&
+            _existingImageUrl!.isNotEmpty)
           Stack(
             children: [
               ClipRRect(
@@ -8269,6 +8382,13 @@ class _PermintaanHargaFormScreenState
                   child: WebSafeNetworkImage(
                     imageUrl: _existingImageUrl!,
                     fit: BoxFit.cover,
+                    overlay: _zoomOverlay(
+                      () => showDetailImageZoom(
+                        context,
+                        _existingImageUrl!,
+                        'Foto Contoh Produk',
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -8276,7 +8396,7 @@ class _PermintaanHargaFormScreenState
                 top: 6,
                 right: 6,
                 child: GestureDetector(
-                  onTap: () => setState(() => _existingImageUrl = null),
+                  onTap: _confirmRemoveExistingImage,
                   child: Container(
                     padding: const EdgeInsets.all(4),
                     decoration: const BoxDecoration(
@@ -8318,6 +8438,26 @@ class _PermintaanHargaFormScreenState
         else
           Column(
             children: [
+              if (_removeExistingImage)
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Foto lama akan dihapus saat disimpan.',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFFDC2626),
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () =>
+                          setState(() => _removeExistingImage = false),
+                      child: const Text('Batalkan'),
+                    ),
+                  ],
+                ),
               Row(
                 children: [
                   Expanded(
@@ -9681,8 +9821,11 @@ class _PermintaanHargaFormScreenState
       _selectedDivisi = newDivisi;
 
       // 1. Reset field spesifikasi Spanduk (Divisi 1)
-      _spandukMetode = 'MANUAL';
-      _spandukLebar = 90.0;
+      final metode = _availableSpandukMetode;
+      _spandukMetode = metode.isEmpty || metode.contains('MANUAL')
+          ? 'MANUAL'
+          : metode.first;
+      _spandukLebar = 0;
       _spandukJenisKain = '';
       _spandukFinishingIds.clear();
       _spandukResult = null;
@@ -9723,8 +9866,6 @@ class _PermintaanHargaFormScreenState
       _showGarmenStrataTabel = false;
       _dtfBordirPanjangController.clear();
       _dtfBordirLebarController.clear();
-      _dtfTarifCmController.clear();
-      _bordirTarifCmController.clear();
       _garmenCetakActiveCategory = 'SABLON';
       _garmenCetakSablonSubCategory = 'ALL';
       _garmenCetakSearchQuery = '';
@@ -10269,12 +10410,15 @@ class _PermintaanHargaFormScreenState
 
   Widget _buildSpandukFinishingChecklist() {
     final options =
-        (_masterOptions?['spandukTambahan'] as List<dynamic>?) ??
-        [
-          {'id': 1, 'nama': 'Obras'},
-          {'id': 2, 'nama': 'Tali Samping'},
-          {'id': 3, 'nama': 'Mata Ayam (Ring)'},
-        ];
+        (_masterOptions?['spandukTambahan'] as List<dynamic>?) ?? const [];
+    if (options.isEmpty) {
+      return Text(
+        _masterOptions == null
+            ? 'Pilihan finishing belum termuat.'
+            : 'Belum ada finishing tambahan di master.',
+        style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+      );
+    }
 
     return Wrap(
       spacing: 6,
@@ -10294,7 +10438,13 @@ class _PermintaanHargaFormScreenState
             ),
           ),
           selected: isChecked,
+          backgroundColor: Colors.white,
           selectedColor: const Color(0xFFEEF2FF),
+          side: BorderSide(
+            color: isChecked
+                ? const Color(0xFF4F46E5)
+                : const Color(0xFFCBD5E1),
+          ),
           checkmarkColor: const Color(0xFF4F46E5),
           onSelected: (val) {
             setState(() {
@@ -10323,20 +10473,12 @@ class _PermintaanHargaFormScreenState
     );
   }
 
-  List<String> get _availableMmtKategori {
-    final rawMmt = _masterOptions?['mmt'] as List<dynamic>?;
-    if (rawMmt != null && rawMmt.isNotEmpty) {
-      final setKategori = <String>{};
-      for (final m in rawMmt) {
-        final kat = m['kategori']?.toString().trim();
-        if (kat != null && kat.isNotEmpty) {
-          setKategori.add(kat);
-        }
-      }
-      if (setKategori.isNotEmpty) return setKategori.toList();
-    }
-    return ['VYNIL', 'HI-RES', 'STICKER'];
-  }
+  /// Hanya dari master `tmintaharga_mmt`; kosong bila belum atau gagal dimuat.
+  List<String> get _availableMmtKategori => {
+    for (final m in (_masterOptions?['mmt'] as List<dynamic>?) ?? const [])
+      if ((m['kategori']?.toString().trim() ?? '').isNotEmpty)
+        m['kategori'].toString().trim(),
+  }.toList();
 
   List<Map<String, dynamic>> get _availableMmtToppingOptions {
     final raw = _masterOptions?['topping'] as List<dynamic>?;
@@ -10355,57 +10497,69 @@ class _PermintaanHargaFormScreenState
     return [];
   }
 
-  List<Map<String, String>> get _currentMmtBahanOptions {
-    final rawMmt = _masterOptions?['mmt'] as List<dynamic>?;
-    if (rawMmt != null && rawMmt.isNotEmpty) {
-      final filtered = rawMmt
-          .where((m) => m['kategori'] == _mmtKategori)
-          .toList();
-      if (filtered.isNotEmpty) {
-        return filtered.map((m) {
-          final kode = m['bahan_kode']?.toString() ?? '';
-          final nama = m['nama_bahan']?.toString() ?? kode;
-          return {'kode': kode, 'nama': nama};
-        }).toList();
+  List<Map<String, String>> get _currentMmtBahanOptions => [
+    for (final m in (_masterOptions?['mmt'] as List<dynamic>?) ?? const [])
+      if (m['kategori'] == _mmtKategori)
+        {
+          'kode': m['bahan_kode']?.toString() ?? '',
+          'nama': (m['nama_bahan'] ?? m['bahan_kode'] ?? '').toString(),
+        },
+  ];
+
+  /// Mengisi bahan dari nama kain tersimpan, setelah master tersedia.
+  void _matchMmtBahanFromKain(String kain) {
+    final upperKain = kain.toUpperCase();
+    for (final b in _currentMmtBahanOptions) {
+      if (upperKain.contains(b['kode']!.toUpperCase()) ||
+          upperKain.contains(b['nama']!.toUpperCase())) {
+        _mmtBahanKode = b['kode']!;
+        break;
       }
     }
-    if (_mmtKategori == 'VYNIL') {
-      return [
-        {'kode': '260', 'nama': 'Frontlite 260'},
-        {'kode': '280', 'nama': 'Frontlite 280'},
-        {'kode': '340', 'nama': 'Frontlite 340'},
-        {'kode': '440', 'nama': 'Frontlite 440'},
-        {'kode': 'KORCIN', 'nama': 'Frontlite Korcin'},
-      ];
-    } else if (_mmtKategori == 'HI-RES') {
-      return [
-        {'kode': '340', 'nama': 'Hi-Res 340'},
-        {'kode': '440', 'nama': 'Hi-Res 440'},
-        {'kode': 'KORCIN', 'nama': 'Hi-Res Korcin'},
-        {'kode': 'BACKLITE', 'nama': 'Backlite'},
-      ];
+  }
+
+  /// Pengganti daftar pilihan saat master belum ada.
+  Widget _buildMasterNotice(String data) {
+    if (_loadingOptions) {
+      return Row(
+        children: [
+          const SizedBox.square(
+            dimension: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(width: 8),
+          Text('Memuat $data...', style: const TextStyle(fontSize: 12)),
+        ],
+      );
     }
-    return [
-      {'kode': 'GRAFTAC', 'nama': 'Sticker Graftac'},
-      {'kode': 'RITRAMA', 'nama': 'Sticker Ritrama'},
-      {'kode': 'ORAJET', 'nama': 'Sticker Orajet'},
-      {'kode': 'TRANSPARAN', 'nama': 'Sticker Transparan'},
-    ];
+    final failed = _masterOptions == null;
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            failed
+                ? 'Gagal memuat $data. Periksa koneksi Anda.'
+                : 'Belum ada $data untuk pilihan ini di master.',
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFFDC2626),
+            ),
+          ),
+        ),
+        TextButton.icon(
+          onPressed: _loadMasterOptions,
+          icon: const Icon(Icons.refresh_rounded, size: 16),
+          label: const Text('Coba Lagi'),
+        ),
+      ],
+    );
   }
 
   void _selectMmtKategori(String kat) {
     setState(() {
       _mmtKategori = kat;
-      final options = _currentMmtBahanOptions;
-      if (options.isNotEmpty) {
-        _mmtBahanKode = options.first['kode'] ?? '';
-      } else if (kat == 'VYNIL') {
-        _mmtBahanKode = '260';
-      } else if (kat == 'HI-RES') {
-        _mmtBahanKode = '340';
-      } else {
-        _mmtBahanKode = 'GRAFTAC';
-      }
+      _mmtBahanKode = _currentMmtBahanOptions.firstOrNull?['kode'] ?? '';
     });
     _updateMmtKeteranganKalkulasi();
   }
@@ -10547,6 +10701,15 @@ class _PermintaanHargaFormScreenState
                     Expanded(
                       child: _garmenLoadingKain
                           ? const Center(child: CircularProgressIndicator())
+                          : _garmenKainList.isEmpty
+                          ? _RetryNotice(
+                              failed: _garmenKainFailed,
+                              data: 'jenis kain',
+                              onRetry: () async {
+                                await _loadGarmenLookups();
+                                if (context.mounted) setModalState(() {});
+                              },
+                            )
                           : filtered.isEmpty
                           ? const Center(
                               child: Text(
@@ -10657,7 +10820,25 @@ class _PermintaanHargaFormScreenState
               ),
               const SizedBox(height: 10),
               Expanded(
-                child: ListView.separated(
+                child: _garmenTambahanMaster.isEmpty
+                    ? StatefulBuilder(
+                        builder: (modalCtx, setModalState) => _RetryNotice(
+                          failed: _garmenTambahanFailed,
+                          data: 'tambahan aksesoris',
+                          onRetry: () async {
+                            await _loadGarmenTambahanOptions();
+                            if (!modalCtx.mounted) return;
+                            // Daftar sudah ada: buka ulang agar tampil.
+                            if (_garmenTambahanMaster.isNotEmpty) {
+                              Navigator.pop(ctx);
+                              _showGarmenTambahanPickerModal();
+                            } else {
+                              setModalState(() {});
+                            }
+                          },
+                        ),
+                      )
+                    : ListView.separated(
                   itemCount: _garmenTambahanMaster.length,
                   separatorBuilder: (_, _) => const Divider(height: 1),
                   itemBuilder: (c, idx) {
@@ -10771,12 +10952,17 @@ class _PermintaanHargaFormScreenState
           activeCategory,
       orElse: () => <String, dynamic>{},
     );
-    final defaultTarif =
-        (masterItem['mhb_cm'] as num?)?.toDouble() ??
-        (activeCategory == 'DTF' ? 25.0 : 90.0);
-    final minTarif =
-        (masterItem['mhb_min'] as num?)?.toDouble() ??
-        (activeCategory == 'DTF' ? 1000.0 : 2500.0);
+    // Tarif hanya dari master `tmintaharga_biaya`, tanpa angka cadangan.
+    final defaultTarif = _toNumAny(masterItem['mhb_cm']).toDouble();
+    final minTarif = _toNumAny(masterItem['mhb_min']).toDouble();
+    Widget retryCetak() => _RetryNotice(
+      failed: _garmenCetakFailed,
+      data: 'pilihan cetak',
+      onRetry: () async {
+        await _loadGarmenCetakOptions();
+        if (ctx.mounted) setModalState(() {});
+      },
+    );
 
     // Perhitungan DTF / Bordir (Kunci paten dari database kencanaprint.tmintaharga_biaya)
     final pj = _toNumDecimal(_dtfBordirPanjangController.text);
@@ -10910,7 +11096,9 @@ class _PermintaanHargaFormScreenState
           const SizedBox(height: 12),
 
           // TAMPILAN 1: KALKULATOR UKURAN KHUSUS DTF & BORDIR
-          if (isDtfOrBordir) ...[
+          if (isDtfOrBordir && defaultTarif <= 0)
+            Expanded(child: retryCetak())
+          else if (isDtfOrBordir) ...[
             Expanded(
               child: SingleChildScrollView(
                 child: Column(
@@ -11214,7 +11402,9 @@ class _PermintaanHargaFormScreenState
             const SizedBox(height: 8),
 
             Expanded(
-              child: filteredList.isEmpty
+              child: _garmenCetakMaster.isEmpty
+                  ? retryCetak()
+                  : filteredList.isEmpty
                   ? const Center(
                       child: Text(
                         'Tidak ada pilihan cetak yang cocok',
@@ -12486,6 +12676,60 @@ class _PraOrderPickerSheetState extends ConsumerState<_PraOrderPickerSheet> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Pengganti daftar pilihan yang gagal dimuat atau kosong.
+class _RetryNotice extends StatefulWidget {
+  final bool failed;
+  final String data;
+  final Future<void> Function() onRetry;
+
+  const _RetryNotice({
+    required this.failed,
+    required this.data,
+    required this.onRetry,
+  });
+
+  @override
+  State<_RetryNotice> createState() => _RetryNoticeState();
+}
+
+class _RetryNoticeState extends State<_RetryNotice> {
+  bool _busy = false;
+
+  Future<void> _retry() async {
+    setState(() => _busy = true);
+    await widget.onRetry();
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_busy) return const Center(child: CircularProgressIndicator());
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            widget.failed
+                ? 'Gagal memuat ${widget.data}. Periksa koneksi Anda.'
+                : 'Belum ada ${widget.data} di master.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFFDC2626),
+            ),
+          ),
+          TextButton.icon(
+            onPressed: _retry,
+            icon: const Icon(Icons.refresh_rounded, size: 16),
+            label: const Text('Coba Lagi'),
+          ),
+        ],
       ),
     );
   }

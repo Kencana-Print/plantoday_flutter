@@ -60,18 +60,20 @@ class DraftDetailItem {
   bool isIncludePpn = false;
 
   DraftDetailItem()
-      : namaBarangController = TextEditingController(),
-        bahanController = TextEditingController(),
-        ukuranController = TextEditingController(),
-        panjangController = TextEditingController(),
-        lebarController = TextEditingController(),
-        qtyController = TextEditingController(),
-        hargaController = TextEditingController();
+    : namaBarangController = TextEditingController(),
+      bahanController = TextEditingController(),
+      ukuranController = TextEditingController(),
+      panjangController = TextEditingController(),
+      lebarController = TextEditingController(),
+      qtyController = TextEditingController(),
+      hargaController = TextEditingController();
 
   double get total {
     final q = double.tryParse(qtyController.text.trim()) ?? 0.0;
-    final h = double.tryParse(
-            hargaController.text.replaceAll(RegExp(r'[^0-9]'), '')) ??
+    final h =
+        double.tryParse(
+          hargaController.text.replaceAll(RegExp(r'[^0-9]'), ''),
+        ) ??
         0.0;
     return q * h;
   }
@@ -176,8 +178,9 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
 
       _selectedDivisi = h.divisi.isNotEmpty ? h.divisi : null;
       _selectedTipe = h.tipe.isNotEmpty ? h.tipe : null;
-      _selectedPerusahaanKode =
-          h.perusahaanKode.isNotEmpty ? h.perusahaanKode : null;
+      _selectedPerusahaanKode = h.perusahaanKode.isNotEmpty
+          ? h.perusahaanKode
+          : null;
 
       if (h.customerKode.isNotEmpty || h.customer.isNotEmpty) {
         _selectedCustomer = CustomerModel(
@@ -191,8 +194,7 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
       _selectedSalesKode = h.salesKode.isNotEmpty
           ? h.salesKode
           : (user?.salesKode ?? user?.kode ?? '');
-      _selectedSalesNama =
-          h.sales.isNotEmpty ? h.sales : (user?.nama ?? '');
+      _selectedSalesNama = h.sales.isNotEmpty ? h.sales : (user?.nama ?? '');
 
       _upController.text = h.up;
       _ttdController.text = h.ttd;
@@ -207,13 +209,14 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
           it.namaBarangController.text = d.namaBarang;
           it.bahanController.text = d.bahan;
           it.ukuranController.text = d.ukuran;
-          it.panjangController.text =
-              d.panjang > 0 ? d.panjang.toString() : '';
+          it.panjangController.text = d.panjang > 0 ? d.panjang.toString() : '';
           it.lebarController.text = d.lebar > 0 ? d.lebar.toString() : '';
-          it.qtyController.text =
-              d.qty > 0 ? (d.qty == d.qty.roundToDouble() ? d.qty.toInt().toString() : d.qty.toString()) : '1';
-          it.hargaController.text =
-              d.harga > 0 ? _formatRibuan(d.harga) : '0';
+          it.qtyController.text = d.qty > 0
+              ? (d.qty == d.qty.roundToDouble()
+                    ? d.qty.toInt().toString()
+                    : d.qty.toString())
+              : '1';
+          it.hargaController.text = d.harga > 0 ? _formatRibuan(d.harga) : '0';
           it.noPermintaan = d.minta;
           it.hargaKalkulasi = d.hargaKalkulasi;
           it.nomorKalkulasi = d.nomorKalkulasi;
@@ -294,7 +297,10 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
       selection: TextSelection.collapsed(offset: cleanDigits.length),
     );
 
-    final regex = RegExp(r'surat penawaran berlaku\s+\d*\s*hari', caseSensitive: false);
+    final regex = RegExp(
+      r'surat penawaran berlaku\s+\d*\s*hari',
+      caseSensitive: false,
+    );
     final curNote = _noteController.text;
 
     if (cleanDigits.isEmpty) {
@@ -312,7 +318,10 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
   }
 
   void _handleNoteChange(String text) {
-    final match = RegExp(r'surat penawaran berlaku\s+(\d+)\s+hari', caseSensitive: false).firstMatch(text);
+    final match = RegExp(
+      r'surat penawaran berlaku\s+(\d+)\s+hari',
+      caseSensitive: false,
+    ).firstMatch(text);
     final parsedHari = match != null ? match.group(1) ?? '' : '';
     if (parsedHari != _berlakuHariController.text) {
       _berlakuHariController.text = parsedHari;
@@ -436,7 +445,11 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     child: Row(
                       children: [
-                        const Icon(Icons.search_rounded, size: 18, color: Color(0xFF64748B)),
+                        const Icon(
+                          Icons.search_rounded,
+                          size: 18,
+                          color: Color(0xFF64748B),
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: TextField(
@@ -467,17 +480,26 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
                         limit: 30,
                       ),
                       builder: (context, snapshot) {
-                        if (snapshot.connectionState == ConnectionState.waiting) {
+                        if (snapshot.connectionState ==
+                            ConnectionState.waiting) {
                           return const Center(
-                            child: CircularProgressIndicator(color: Color(0xFF4F46E5)),
+                            child: CircularProgressIndicator(
+                              color: Color(0xFF4F46E5),
+                            ),
                           );
                         }
-                        final options = snapshot.data?['options'] as List<Map<String, dynamic>>? ?? [];
+                        final options =
+                            snapshot.data?['options']
+                                as List<Map<String, dynamic>>? ??
+                            [];
                         if (options.isEmpty) {
                           return const Center(
                             child: Text(
                               'Tidak ada permintaan harga DONE yang belum terpakai.',
-                              style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: Color(0xFF64748B),
+                              ),
                               textAlign: TextAlign.center,
                             ),
                           );
@@ -485,25 +507,41 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
 
                         return ListView.separated(
                           itemCount: options.length,
-                          separatorBuilder: (_, _) => const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                          separatorBuilder: (_, _) => const Divider(
+                            height: 1,
+                            color: Color(0xFFF1F5F9),
+                          ),
                           itemBuilder: (context, idx) {
                             final item = options[idx];
                             final nomor = item['nomor']?.toString() ?? '-';
-                            final customer = item['customer']?.toString() ?? '-';
-                            final customerKode = item['customer_kode']?.toString() ?? '';
-                            final namaBarang = item['nama_barang']?.toString() ?? '-';
+                            final customer =
+                                item['customer']?.toString() ?? '-';
+                            final customerKode =
+                                item['customer_kode']?.toString() ?? '';
+                            final namaBarang =
+                                item['nama_barang']?.toString() ?? '-';
                             final bahan = item['bahan']?.toString() ?? '';
                             final ukuran = item['ukuran']?.toString() ?? '';
                             final panjang = item['panjang']?.toString() ?? '0';
                             final lebar = item['lebar']?.toString() ?? '0';
                             final qty = item['qty']?.toString() ?? '1';
-                            final hrgRef = double.tryParse(item['harga_referensi']?.toString() ?? '0') ?? 0.0;
-                            final isIncPpn = item['is_include_ppn'] == 1 || item['is_include_ppn'] == true;
+                            final hrgRef =
+                                double.tryParse(
+                                  item['harga_referensi']?.toString() ?? '0',
+                                ) ??
+                                0.0;
+                            final isIncPpn =
+                                item['is_include_ppn'] == 1 ||
+                                item['is_include_ppn'] == true;
 
                             return ListTile(
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
                               title: Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
                                     nomor,
@@ -514,7 +552,11 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
                                     ),
                                   ),
                                   Text(
-                                    NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0).format(hrgRef),
+                                    NumberFormat.currency(
+                                      locale: 'id_ID',
+                                      symbol: 'Rp ',
+                                      decimalDigits: 0,
+                                    ).format(hrgRef),
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w800,
                                       fontSize: 12.5,
@@ -537,7 +579,10 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
                                   ),
                                   Text(
                                     '$namaBarang ${bahan.isNotEmpty ? '• $bahan' : ''}',
-                                    style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: Color(0xFF64748B),
+                                    ),
                                   ),
                                 ],
                               ),
@@ -552,15 +597,20 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
                                   target.panjangController.text = panjang;
                                   target.lebarController.text = lebar;
                                   target.qtyController.text = qty;
-                                  target.hargaController.text = _formatRibuan(hrgRef);
+                                  target.hargaController.text = _formatRibuan(
+                                    hrgRef,
+                                  );
                                   target.hargaKalkulasi = hrgRef;
-                                  target.nomorKalkulasi = item['nomor_kalkulasi']?.toString() ?? '';
-                                  target.ketKalkulasi = item['ket_kalkulasi']?.toString() ?? '';
+                                  target.nomorKalkulasi =
+                                      item['nomor_kalkulasi']?.toString() ?? '';
+                                  target.ketKalkulasi =
+                                      item['ket_kalkulasi']?.toString() ?? '';
                                   target.isIncludePpn = isIncPpn;
 
                                   // Otomatis sinkronkan PPN dan Kunci Customer
                                   _statusHarga = isIncPpn ? 1 : 0;
-                                  if (_selectedCustomer == null || _selectedCustomer!.kode != customerKode) {
+                                  if (_selectedCustomer == null ||
+                                      _selectedCustomer!.kode != customerKode) {
                                     _selectedCustomer = CustomerModel(
                                       kode: customerKode,
                                       nama: customer,
@@ -570,13 +620,19 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
                                   }
                                   _isCustomerLockedByPermintaan = true;
 
-                                  final pickedDivisi = item['divisi']?.toString() ?? '';
+                                  final pickedDivisi =
+                                      item['divisi']?.toString() ?? '';
                                   if (pickedDivisi.isNotEmpty &&
-                                      _divisiOptions.any((opt) => opt['kode'] == pickedDivisi)) {
+                                      _divisiOptions.any(
+                                        (opt) => opt['kode'] == pickedDivisi,
+                                      )) {
                                     _selectedDivisi = pickedDivisi;
                                   }
                                 });
-                                AppToast.success(context, 'Rincian no. $nomor berhasil dimuat');
+                                AppToast.success(
+                                  context,
+                                  'Rincian no. $nomor berhasil dimuat',
+                                );
                               },
                             );
                           },
@@ -593,12 +649,10 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
     );
   }
 
-  Widget _buildKalkulasiHint(
-    DraftDetailItem it,
-    NumberFormat currencyFormat,
-  ) {
+  Widget _buildKalkulasiHint(DraftDetailItem it, NumberFormat currencyFormat) {
     final qty = double.tryParse(it.qtyController.text.trim()) ?? 0.0;
-    final currentHarga = double.tryParse(
+    final currentHarga =
+        double.tryParse(
           it.hargaController.text.replaceAll(RegExp(r'[^0-9]'), ''),
         ) ??
         0.0;
@@ -619,14 +673,17 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
         color: hasKalkulasi ? const Color(0xFFEEF2FF) : const Color(0xFFFFFBEB),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color:
-              hasKalkulasi ? const Color(0xFFC7D2FE) : const Color(0xFFFDE68A),
+          color: hasKalkulasi
+              ? const Color(0xFFC7D2FE)
+              : const Color(0xFFFDE68A),
         ),
       ),
       child: Row(
         children: [
           Icon(
-            hasKalkulasi ? Icons.calculate_outlined : Icons.info_outline_rounded,
+            hasKalkulasi
+                ? Icons.calculate_outlined
+                : Icons.info_outline_rounded,
             size: 15,
             color: hasKalkulasi
                 ? const Color(0xFF4F46E5)
@@ -637,7 +694,7 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
             child: Text(
               hasKalkulasi
                   ? 'Nominal kalkulasi: ${currencyFormat.format(it.hargaKalkulasi)}/pcs'
-                      '${qty > 0 ? ' (Total ${currencyFormat.format(totalKalkulasi)})' : ''}$metaText'
+                        '${qty > 0 ? ' (Total ${currencyFormat.format(totalKalkulasi)})' : ''}$metaText'
                   : 'Terhubung ke ${it.noPermintaan}, nominal kalkulasi masih Rp 0.',
               style: TextStyle(
                 fontSize: 11.5,
@@ -702,12 +759,18 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
 
     for (int i = 0; i < _items.length; i++) {
       if (_items[i].namaBarangController.text.trim().isEmpty) {
-        AppToast.error(context, 'Nama barang pada baris ke-${i + 1} wajib diisi');
+        AppToast.error(
+          context,
+          'Nama barang pada baris ke-${i + 1} wajib diisi',
+        );
         return;
       }
       final qty = double.tryParse(_items[i].qtyController.text) ?? 0;
       if (qty <= 0) {
-        AppToast.error(context, 'Qty pada baris ke-${i + 1} harus lebih dari 0');
+        AppToast.error(
+          context,
+          'Qty pada baris ke-${i + 1} harus lebih dari 0',
+        );
         return;
       }
     }
@@ -720,7 +783,11 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
 
     final detailsPayload = _items.map((it) {
       final q = double.tryParse(it.qtyController.text) ?? 1.0;
-      final h = double.tryParse(it.hargaController.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0.0;
+      final h =
+          double.tryParse(
+            it.hargaController.text.replaceAll(RegExp(r'[^0-9]'), ''),
+          ) ??
+          0.0;
       final p = double.tryParse(it.panjangController.text) ?? 0.0;
       final l = double.tryParse(it.lebarController.text) ?? 0.0;
 
@@ -747,7 +814,9 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
       'sales_kode': _selectedSalesKode.isNotEmpty
           ? _selectedSalesKode
           : (user?.salesKode ?? user?.kode ?? ''),
-      'sales': _selectedSalesNama.isNotEmpty ? _selectedSalesNama : (user?.nama ?? ''),
+      'sales': _selectedSalesNama.isNotEmpty
+          ? _selectedSalesNama
+          : (user?.nama ?? ''),
       'up': _upController.text.trim(),
       'ttd': _ttdController.text.trim(),
       'ttd_jabatan': _ttdJabatanController.text.trim(),
@@ -780,8 +849,13 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
       setState(() => _isLoading = false);
 
       if (resultNomor != null) {
-        AppToast.success(context, 'Surat penawaran $resultNomor berhasil dibuat');
-        context.pushReplacement('/penawaran/${Uri.encodeComponent(resultNomor)}');
+        AppToast.success(
+          context,
+          'Surat penawaran $resultNomor berhasil dibuat',
+        );
+        context.pushReplacement(
+          '/penawaran/${Uri.encodeComponent(resultNomor)}',
+        );
       } else {
         AppToast.error(context, 'Gagal membuat surat penawaran harga');
       }
@@ -796,7 +870,10 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
       decimalDigits: 0,
     );
 
-    final grandTotal = _items.fold<double>(0.0, (acc, curr) => acc + curr.total);
+    final grandTotal = _items.fold<double>(
+      0.0,
+      (acc, curr) => acc + curr.total,
+    );
 
     return Scaffold(
       backgroundColor: const Color(0xFFF7F9FF),
@@ -813,7 +890,8 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
                 letterSpacing: -0.3,
               ),
             ),
-            if (_isEditMode && (widget.initialDetail?.header?.nomor.isNotEmpty ?? false))
+            if (_isEditMode &&
+                (widget.initialDetail?.header?.nomor.isNotEmpty ?? false))
               Text(
                 'No: ${widget.initialDetail!.header!.nomor}',
                 style: const TextStyle(
@@ -828,7 +906,11 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
         elevation: 0,
         centerTitle: false,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20, color: Color(0xFF4F46E5)),
+          icon: const Icon(
+            Icons.arrow_back_ios_new_rounded,
+            size: 20,
+            color: Color(0xFF4F46E5),
+          ),
           onPressed: () {
             if (context.canPop()) {
               context.pop();
@@ -841,10 +923,17 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
           if (_isCustomerLockedByPermintaan)
             TextButton.icon(
               onPressed: _resetDetailAndUnlockCustomer,
-              icon: const Icon(Icons.refresh_rounded, size: 16, color: Color(0xFFDC2626)),
+              icon: const Icon(
+                Icons.refresh_rounded,
+                size: 16,
+                color: Color(0xFFDC2626),
+              ),
               label: const Text(
                 'Reset Detail',
-                style: TextStyle(color: Color(0xFFDC2626), fontWeight: FontWeight.w700),
+                style: TextStyle(
+                  color: Color(0xFFDC2626),
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
         ],
@@ -853,7 +942,9 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: const BoxDecoration(
           color: Colors.white,
-          border: Border(top: BorderSide(color: Color.fromRGBO(15, 23, 42, 0.08))),
+          border: Border(
+            top: BorderSide(color: Color.fromRGBO(15, 23, 42, 0.08)),
+          ),
         ),
         child: SafeArea(
           child: Row(
@@ -911,471 +1002,544 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                  // CARD INFORMASI UTAMA
-                  AppCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'INFORMASI DOKUMEN',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.8,
-                            color: Color(0xFF4F46E5),
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-
-                        // Tanggal Dokumen Penawaran
-                        InkWell(
-                          onTap: () async {
-                            final picked = await showDatePicker(
-                              context: context,
-                              initialDate: _selectedDate,
-                              firstDate: DateTime(2020),
-                              lastDate: DateTime(2030),
-                            );
-                            if (picked != null) {
-                              setState(() => _selectedDate = picked);
-                            }
-                          },
-                          borderRadius: BorderRadius.circular(10),
-                          child: InputDecorator(
-                            decoration: const InputDecoration(
-                              labelText: 'Tanggal Penawaran *',
-                              suffixIcon: Icon(
-                                Icons.calendar_today_rounded,
-                                size: 18,
-                                color: Color(0xFF4F46E5),
-                              ),
-                            ),
-                            child: Text(
-                              _formatTanggalIndonesia(_selectedDate),
-                              style: const TextStyle(
-                                color: Color(0xFF0F172A),
-                                fontWeight: FontWeight.w700,
-                              ),
+                    // CARD INFORMASI UTAMA
+                    AppCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'INFORMASI DOKUMEN',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.8,
+                              color: Color(0xFF4F46E5),
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 12),
+                          const SizedBox(height: 14),
 
-                        // Perusahaan Penerbit Dokumen
-                        DropdownButtonFormField<String>(
-                          initialValue: _selectedPerusahaanKode,
-                          hint: const Text('Pilih Perusahaan...'),
-                          decoration: const InputDecoration(labelText: 'Perusahaan *'),
-                          items: _perusahaanOptions
-                              .map((p) => DropdownMenuItem(value: p['kode'], child: Text(p['label']!)))
-                              .toList(),
-                          onChanged: (v) {
-                            setState(() {
-                              _selectedPerusahaanKode = v;
-                              if (v != null) {
-                                _applyPerusahaanTtd(v);
+                          // Tanggal Dokumen Penawaran
+                          InkWell(
+                            onTap: () async {
+                              final picked = await showDatePicker(
+                                context: context,
+                                initialDate: _selectedDate,
+                                firstDate: DateTime(2020),
+                                lastDate: DateTime(2030),
+                              );
+                              if (picked != null) {
+                                setState(() => _selectedDate = picked);
                               }
-                            });
-                          },
-                        ),
-                        const SizedBox(height: 12),
-
-                        // Divisi & Tipe
-                        Row(
-                          children: [
-                            Expanded(
-                              child: DropdownButtonFormField<String>(
-                                initialValue: _selectedDivisi,
-                                hint: const Text('Pilih Divisi...'),
-                                decoration: const InputDecoration(labelText: 'Divisi *'),
-                                items: _divisiOptions
-                                    .map((d) => DropdownMenuItem(value: d['kode'], child: Text(d['label']!)))
-                                    .toList(),
-                                onChanged: (v) {
-                                  setState(() => _selectedDivisi = v);
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: DropdownButtonFormField<String>(
-                                initialValue: _selectedTipe,
-                                hint: const Text('Pilih Tipe...'),
-                                decoration: const InputDecoration(labelText: 'Tipe *'),
-                                items: _tipeOptions
-                                    .map((t) => DropdownMenuItem(value: t, child: Text(t)))
-                                    .toList(),
-                                onChanged: (v) {
-                                  setState(() => _selectedTipe = v);
-                                },
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-
-                        // Customer Picker
-                        InkWell(
-                          onTap: _selectCustomer,
-                          borderRadius: BorderRadius.circular(10),
-                          child: InputDecorator(
-                            decoration: InputDecoration(
-                              labelText: 'Customer *',
-                              suffixIcon: Icon(
-                                _isCustomerLockedByPermintaan ? Icons.lock_outline_rounded : Icons.search,
-                                size: 18,
-                                color: _isCustomerLockedByPermintaan
-                                    ? const Color(0xFFF59E0B)
-                                    : const Color(0xFF4F46E5),
-                              ),
-                            ),
-                            child: Text(
-                              _selectedCustomer?.nama ?? 'Pilih Customer...',
-                              style: TextStyle(
-                                color: _selectedCustomer != null
-                                    ? const Color(0xFF0F172A)
-                                    : const Color(0xFF94A3B8),
-                                fontWeight: _selectedCustomer != null ? FontWeight.w700 : FontWeight.w400,
-                              ),
-                            ),
-                          ),
-                        ),
-                        if (_isCustomerLockedByPermintaan)
-                          const Padding(
-                            padding: EdgeInsets.only(top: 4, left: 4),
-                            child: Text(
-                              'Customer dikunci sesuai referensi No. Permintaan Harga',
-                              style: TextStyle(fontSize: 10.5, color: Color(0xFFD97706), fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                        const SizedBox(height: 12),
-
-                        // UP
-                        TextFormField(
-                          controller: _upController,
-                          decoration: const InputDecoration(
-                            labelText: 'Up. (Nama PIC)',
-                            hintText: 'Up (contoh: Bpk. Bambang)',
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-
-                        // TTD & Jabatan TTD
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextFormField(
-                                controller: _ttdController,
-                                decoration: const InputDecoration(
-                                  labelText: 'Tanda Tangan *',
-                                  hintText: 'Tanda Tangan',
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: TextFormField(
-                                controller: _ttdJabatanController,
-                                decoration: const InputDecoration(
-                                  labelText: 'Jabatan Tanda Tangan',
-                                  hintText: 'Jabatan Tanda Tangan',
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-
-                        // Switch Status PPN (11%)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF8FAFC),
+                            },
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: const Color.fromRGBO(15, 23, 42, 0.08)),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    'Status PPN',
-                                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
-                                  ),
-                                  Text(
-                                    _statusHarga == 1 ? 'Harga sudah termasuk PPN 11%' : 'Harga belum termasuk PPN',
-                                    style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
-                                  ),
-                                ],
+                            child: InputDecorator(
+                              decoration: const InputDecoration(
+                                labelText: 'Tanggal Penawaran *',
+                                suffixIcon: Icon(
+                                  Icons.calendar_today_rounded,
+                                  size: 18,
+                                  color: Color(0xFF4F46E5),
+                                ),
                               ),
-                              Switch(
-                                value: _statusHarga == 1,
-                                activeThumbColor: const Color(0xFF4F46E5),
-                                onChanged: (v) => setState(() => _statusHarga = v ? 1 : 0),
+                              child: Text(
+                                _formatTanggalIndonesia(_selectedDate),
+                                style: const TextStyle(
+                                  color: Color(0xFF0F172A),
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+
+                          // Perusahaan Penerbit Dokumen
+                          DropdownButtonFormField<String>(
+                            initialValue: _selectedPerusahaanKode,
+                            hint: const Text('Pilih Perusahaan...'),
+                            decoration: const InputDecoration(
+                              labelText: 'Perusahaan *',
+                            ),
+                            items: _perusahaanOptions
+                                .map(
+                                  (p) => DropdownMenuItem(
+                                    value: p['kode'],
+                                    child: Text(p['label']!),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (v) {
+                              setState(() {
+                                _selectedPerusahaanKode = v;
+                                if (v != null) {
+                                  _applyPerusahaanTtd(v);
+                                }
+                              });
+                            },
+                          ),
+                          const SizedBox(height: 12),
+
+                          // Divisi & Tipe
+                          Row(
+                            children: [
+                              Expanded(
+                                child: DropdownButtonFormField<String>(
+                                  initialValue: _selectedDivisi,
+                                  hint: const Text('Pilih Divisi...'),
+                                  decoration: const InputDecoration(
+                                    labelText: 'Divisi *',
+                                  ),
+                                  items: _divisiOptions
+                                      .map(
+                                        (d) => DropdownMenuItem(
+                                          value: d['kode'],
+                                          child: Text(d['label']!),
+                                        ),
+                                      )
+                                      .toList(),
+                                  onChanged: (v) {
+                                    setState(() => _selectedDivisi = v);
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: DropdownButtonFormField<String>(
+                                  initialValue: _selectedTipe,
+                                  hint: const Text('Pilih Tipe...'),
+                                  decoration: const InputDecoration(
+                                    labelText: 'Tipe *',
+                                  ),
+                                  items: _tipeOptions
+                                      .map(
+                                        (t) => DropdownMenuItem(
+                                          value: t,
+                                          child: Text(t),
+                                        ),
+                                      )
+                                      .toList(),
+                                  onChanged: (v) {
+                                    setState(() => _selectedTipe = v);
+                                  },
+                                ),
                               ),
                             ],
                           ),
-                        ),
-                        const SizedBox(height: 12),
+                          const SizedBox(height: 12),
 
-                        // Masa Berlaku Hari & Catatan
-                        Row(
-                          children: [
-                            SizedBox(
-                              width: 120,
-                              child: TextFormField(
-                                controller: _berlakuHariController,
-                                keyboardType: TextInputType.number,
-                                onChanged: _updateBerlakuHari,
-                                decoration: const InputDecoration(
-                                  labelText: 'Berlaku (Hari)',
-                                  hintText: '14',
+                          // Customer Picker
+                          InkWell(
+                            onTap: _selectCustomer,
+                            borderRadius: BorderRadius.circular(10),
+                            child: InputDecorator(
+                              decoration: InputDecoration(
+                                labelText: 'Customer *',
+                                suffixIcon: Icon(
+                                  _isCustomerLockedByPermintaan
+                                      ? Icons.lock_outline_rounded
+                                      : Icons.search,
+                                  size: 18,
+                                  color: _isCustomerLockedByPermintaan
+                                      ? const Color(0xFFF59E0B)
+                                      : const Color(0xFF4F46E5),
+                                ),
+                              ),
+                              child: Text(
+                                _selectedCustomer?.nama ?? 'Pilih Customer...',
+                                style: TextStyle(
+                                  color: _selectedCustomer != null
+                                      ? const Color(0xFF0F172A)
+                                      : const Color(0xFF94A3B8),
+                                  fontWeight: _selectedCustomer != null
+                                      ? FontWeight.w700
+                                      : FontWeight.w400,
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: TextFormField(
-                                controller: _keteranganController,
-                                decoration: const InputDecoration(
-                                  labelText: 'Keterangan',
-                                  hintText: 'Keterangan',
+                          ),
+                          if (_isCustomerLockedByPermintaan)
+                            const Padding(
+                              padding: EdgeInsets.only(top: 4, left: 4),
+                              child: Text(
+                                'Customer dikunci sesuai referensi No. Permintaan Harga',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  color: Color(0xFFD97706),
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
+                          const SizedBox(height: 12),
 
-                        // Note Field
-                        TextFormField(
-                          controller: _noteController,
-                          maxLines: 2,
-                          onChanged: _handleNoteChange,
-                          decoration: const InputDecoration(
-                            labelText: 'Catatan Dokumen (Note)',
-                            hintText: 'Surat penawaran berlaku ... hari',
+                          // UP
+                          TextFormField(
+                            controller: _upController,
+                            decoration: const InputDecoration(
+                              labelText: 'Up. (Nama PIC)',
+                              hintText: 'Up (contoh: Bpk. Bambang)',
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+
+                          // TTD & Jabatan TTD
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextFormField(
+                                  controller: _ttdController,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Tanda Tangan *',
+                                    hintText: 'Tanda Tangan',
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: TextFormField(
+                                  controller: _ttdJabatanController,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Jabatan Tanda Tangan',
+                                    hintText: 'Jabatan Tanda Tangan',
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+
+                          // Switch Status PPN (11%)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF8FAFC),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: const Color.fromRGBO(15, 23, 42, 0.08),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Status PPN',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                        color: Color(0xFF0F172A),
+                                      ),
+                                    ),
+                                    Text(
+                                      _statusHarga == 1
+                                          ? 'Harga sudah termasuk PPN 11%'
+                                          : 'Harga belum termasuk PPN',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: Color(0xFF64748B),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                Switch(
+                                  value: _statusHarga == 1,
+                                  activeThumbColor: const Color(0xFF4F46E5),
+                                  onChanged: (v) =>
+                                      setState(() => _statusHarga = v ? 1 : 0),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+
+                          // Masa Berlaku Hari & Catatan
+                          Row(
+                            children: [
+                              SizedBox(
+                                width: 120,
+                                child: TextFormField(
+                                  controller: _berlakuHariController,
+                                  keyboardType: TextInputType.number,
+                                  onChanged: _updateBerlakuHari,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Berlaku (Hari)',
+                                    hintText: '14',
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: TextFormField(
+                                  controller: _keteranganController,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Keterangan',
+                                    hintText: 'Keterangan',
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+
+                          // Note Field
+                          TextFormField(
+                            controller: _noteController,
+                            maxLines: 2,
+                            onChanged: _handleNoteChange,
+                            decoration: const InputDecoration(
+                              labelText: 'Catatan Dokumen (Note)',
+                              hintText: 'Surat penawaran berlaku ... hari',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // RINCIAN BARANG
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'RINCIAN BARANG',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.8,
+                            color: Color(0xFF0F172A),
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: _addItemRow,
+                          icon: const Icon(
+                            Icons.add,
+                            size: 16,
+                            color: Color(0xFF4F46E5),
+                          ),
+                          label: const Text(
+                            'Tambah Baris',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF4F46E5),
+                            ),
                           ),
                         ),
                       ],
                     ),
-                  ),
-                  const SizedBox(height: 16),
+                    const SizedBox(height: 8),
 
-                  // RINCIAN BARANG
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'RINCIAN BARANG',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 0.8,
-                          color: Color(0xFF0F172A),
-                        ),
-                      ),
-                      TextButton.icon(
-                        onPressed: _addItemRow,
-                        icon: const Icon(Icons.add, size: 16, color: Color(0xFF4F46E5)),
-                        label: const Text(
-                          'Tambah Baris',
-                          style: TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF4F46E5)),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
+                    ..._items.asMap().entries.map((entry) {
+                      final idx = entry.key;
+                      final it = entry.value;
 
-                  ..._items.asMap().entries.map((entry) {
-                    final idx = entry.key;
-                    final it = entry.value;
-
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      child: AppCard(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  'Barang #${idx + 1}',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 13.5,
-                                    color: Color(0xFF0F172A),
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        child: AppCard(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    'Barang #${idx + 1}',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 13.5,
+                                      color: Color(0xFF0F172A),
+                                    ),
                                   ),
-                                ),
-                                Row(
-                                  children: [
-                                    // Tombol Ambil dari No Permintaan Harga
-                                    GestureDetector(
-                                      onTap: () => _showPermintaanHargaPicker(idx),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                        decoration: BoxDecoration(
-                                          color: it.noPermintaan.isNotEmpty
-                                              ? const Color(0xFFECFDF5)
-                                              : const Color(0xFFEEF2FF),
-                                          borderRadius: BorderRadius.circular(6),
-                                          border: Border.all(
-                                            color: it.noPermintaan.isNotEmpty
-                                                ? const Color(0xFFA7F3D0)
-                                                : const Color(0xFFC7D2FE),
+                                  Row(
+                                    children: [
+                                      // Tombol Ambil dari No Permintaan Harga
+                                      GestureDetector(
+                                        onTap: () =>
+                                            _showPermintaanHargaPicker(idx),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 4,
                                           ),
-                                        ),
-                                        child: Row(
-                                          children: [
-                                            Icon(
-                                              Icons.link_rounded,
-                                              size: 14,
-                                              color: it.noPermintaan.isNotEmpty
-                                                  ? const Color(0xFF059669)
-                                                  : const Color(0xFF4F46E5),
+                                          decoration: BoxDecoration(
+                                            color: it.noPermintaan.isNotEmpty
+                                                ? const Color(0xFFECFDF5)
+                                                : const Color(0xFFEEF2FF),
+                                            borderRadius: BorderRadius.circular(
+                                              6,
                                             ),
-                                            const SizedBox(width: 4),
-                                            Text(
-                                              it.noPermintaan.isNotEmpty ? it.noPermintaan : 'Pilih No. Minta',
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w800,
-                                                color: it.noPermintaan.isNotEmpty
+                                            border: Border.all(
+                                              color: it.noPermintaan.isNotEmpty
+                                                  ? const Color(0xFFA7F3D0)
+                                                  : const Color(0xFFC7D2FE),
+                                            ),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Icon(
+                                                Icons.link_rounded,
+                                                size: 14,
+                                                color:
+                                                    it.noPermintaan.isNotEmpty
                                                     ? const Color(0xFF059669)
                                                     : const Color(0xFF4F46E5),
                                               ),
-                                            ),
-                                          ],
+                                              const SizedBox(width: 4),
+                                              Text(
+                                                it.noPermintaan.isNotEmpty
+                                                    ? it.noPermintaan
+                                                    : 'Pilih No. Minta',
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w800,
+                                                  color:
+                                                      it.noPermintaan.isNotEmpty
+                                                      ? const Color(0xFF059669)
+                                                      : const Color(0xFF4F46E5),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    IconButton(
-                                      icon: const Icon(Icons.delete_outline, size: 18, color: Color(0xFFEF4444)),
-                                      onPressed: () => _removeItemRow(idx),
-                                      tooltip: 'Hapus Item',
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                            const Divider(height: 16),
-
-                            // Nama Barang
-                            TextFormField(
-                              controller: it.namaBarangController,
-                              decoration: const InputDecoration(
-                                labelText: 'Nama Barang *',
-                                hintText: 'Nama Barang...',
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-
-                            // Bahan & Ukuran
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: it.bahanController,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Bahan',
-                                      hintText: 'Bahan...',
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: it.ukuranController,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Ukuran',
-                                      hintText: 'Contoh: L=40, XL=10',
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-
-                            // Panjang & Lebar
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: it.panjangController,
-                                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                    decoration: const InputDecoration(
-                                      labelText: 'Panjang (M)',
-                                      hintText: '0.00',
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: it.lebarController,
-                                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                    decoration: const InputDecoration(
-                                      labelText: 'Lebar (M)',
-                                      hintText: '0.00',
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-
-                            // Qty & Harga
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: it.qtyController,
-                                    keyboardType: TextInputType.number,
-                                    onChanged: (_) => setState(() {}),
-                                    decoration: const InputDecoration(
-                                      labelText: 'Qty (Pcs) *',
-                                      hintText: '0',
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: it.hargaController,
-                                    keyboardType: TextInputType.number,
-                                    inputFormatters: const [
-                                      _thousandsSeparatorInputFormatter,
+                                      const SizedBox(width: 6),
+                                      IconButton(
+                                        icon: const Icon(
+                                          Icons.delete_outline,
+                                          size: 18,
+                                          color: Color(0xFFEF4444),
+                                        ),
+                                        onPressed: () => _removeItemRow(idx),
+                                        tooltip: 'Hapus Item',
+                                      ),
                                     ],
-                                    onChanged: (_) => setState(() {}),
-                                    decoration: const InputDecoration(
-                                      labelText: 'Harga Satuan (Rp) *',
-                                      prefixText: 'Rp ',
-                                      hintText: '0',
+                                  ),
+                                ],
+                              ),
+                              const Divider(height: 16),
+
+                              // Nama Barang
+                              TextFormField(
+                                controller: it.namaBarangController,
+                                decoration: const InputDecoration(
+                                  labelText: 'Nama Barang *',
+                                  hintText: 'Nama Barang...',
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+
+                              // Bahan & Ukuran
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextFormField(
+                                      controller: it.bahanController,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Bahan',
+                                        hintText: 'Bahan...',
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ],
-                            ),
-                            if (it.noPermintaan.isNotEmpty || it.hargaKalkulasi > 0) ...[
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: TextFormField(
+                                      controller: it.ukuranController,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Ukuran',
+                                        hintText: 'Contoh: L=40, XL=10',
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                               const SizedBox(height: 8),
-                              _buildKalkulasiHint(it, currencyFormat),
+
+                              // Panjang & Lebar
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextFormField(
+                                      controller: it.panjangController,
+                                      keyboardType:
+                                          const TextInputType.numberWithOptions(
+                                            decimal: true,
+                                          ),
+                                      decoration: const InputDecoration(
+                                        labelText: 'Panjang (M)',
+                                        hintText: '0.00',
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: TextFormField(
+                                      controller: it.lebarController,
+                                      keyboardType:
+                                          const TextInputType.numberWithOptions(
+                                            decimal: true,
+                                          ),
+                                      decoration: const InputDecoration(
+                                        labelText: 'Lebar (M)',
+                                        hintText: '0.00',
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+
+                              // Qty & Harga
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextFormField(
+                                      controller: it.qtyController,
+                                      keyboardType: TextInputType.number,
+                                      onChanged: (_) => setState(() {}),
+                                      decoration: const InputDecoration(
+                                        labelText: 'Qty (Pcs) *',
+                                        hintText: '0',
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: TextFormField(
+                                      controller: it.hargaController,
+                                      keyboardType: TextInputType.number,
+                                      inputFormatters: const [
+                                        _thousandsSeparatorInputFormatter,
+                                      ],
+                                      onChanged: (_) => setState(() {}),
+                                      decoration: const InputDecoration(
+                                        labelText: 'Harga Satuan (Rp) *',
+                                        prefixText: 'Rp ',
+                                        hintText: '0',
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (it.noPermintaan.isNotEmpty ||
+                                  it.hargaKalkulasi > 0) ...[
+                                const SizedBox(height: 8),
+                                _buildKalkulasiHint(it, currencyFormat),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
-                      ),
-                    );
-                  }),
-                ],
+                      );
+                    }),
+                  ],
+                ),
               ),
             ),
           ),
         ),
       ),
-    ),
-  );
-}
+    );
+  }
 }

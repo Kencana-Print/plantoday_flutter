@@ -1512,23 +1512,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                ShaderMask(
-                  shaderCallback: (bounds) => const LinearGradient(
-                    colors: [Color(0xFF4F46E5), Color(0xFF00B4D8)],
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
-                  ).createShader(bounds),
-                  child: const Text(
-                    'PlanToday',
-                    style: TextStyle(
-                      fontSize: 24,
-                      height: 1.15,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -0.4,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
+                _buildBrandTitle(fontSize: 24, height: 1.15),
                 Text(
                   'v${ref.watch(versionProvider).currentVersion}',
                   style: const TextStyle(
@@ -3537,6 +3521,39 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }
 
   // ── PERMANENT SIDEBAR UNTUK DESKTOP / OVERLAY TABLET (Width: 260px)
+  /// Judul dua warna seperti pada logo: "Plan" biru, "Today" hijau.
+  Widget _buildBrandTitle({required double fontSize, double? height}) {
+    Widget part(String text, List<Color> colors) => ShaderMask(
+      shaderCallback: (bounds) => LinearGradient(
+        colors: colors,
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+      ).createShader(bounds),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: fontSize,
+          height: height,
+          fontWeight: FontWeight.w900,
+          letterSpacing: -0.4,
+          color: Colors.white,
+        ),
+      ),
+    );
+
+    return Semantics(
+      label: 'PlanToday',
+      excludeSemantics: true,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          part('Plan', const [Color(0xFF1287C8), Color(0xFF0B4F8C)]),
+          part('Today', const [Color(0xFF6DB52C), Color(0xFF0A7A3B)]),
+        ],
+      ),
+    );
+  }
+
   /// File logo punya tepi putih lebar (gambar hanya ±60% kanvas): diperbesar.
   Widget _buildLogo(double size) => SizedBox.square(
     dimension: size,
@@ -3694,22 +3711,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     children: [
                       FittedBox(
                         fit: BoxFit.scaleDown,
-                        child: ShaderMask(
-                          shaderCallback: (bounds) => const LinearGradient(
-                            colors: [Color(0xFF4F46E5), Color(0xFF00B4D8)],
-                            begin: Alignment.centerLeft,
-                            end: Alignment.centerRight,
-                          ).createShader(bounds),
-                          child: const Text(
-                            'PlanToday',
-                            style: TextStyle(
-                              fontSize: 28,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: -0.4,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
+                        child: _buildBrandTitle(fontSize: 28),
                       ),
                       Text(
                         'v${ref.watch(versionProvider).currentVersion}',

@@ -8,6 +8,7 @@ import '../../../models/map_model.dart';
 import '../../../widgets/form_flow_helper.dart';
 import '../../../widgets/nomor_po_field.dart';
 import '../../../widgets/ui/app_card.dart';
+import '../../../widgets/web_safe_network_image.dart';
 
 class MapTabUkuran extends StatefulWidget {
   final List<MapSizeItem> sizes;
@@ -315,11 +316,11 @@ class _MapTabUkuranState extends State<MapTabUkuran> {
                       form['Nomor']?.toString().isNotEmpty == true) ...[
                     ClipRRect(
                       borderRadius: BorderRadius.circular(8),
-                      child: Image.network(
-                        form['AccImageUrl']?.toString() ?? '',
+                      child: WebSafeNetworkImage(
+                        imageUrl: form['AccImageUrl']?.toString() ?? '',
                         height: 140,
                         fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                        missingBuilder: (_) => const SizedBox.shrink(),
                       ),
                     ),
                   ],
@@ -446,11 +447,11 @@ class _MapTabUkuranState extends State<MapTabUkuran> {
                     form['Nomor']?.toString().isNotEmpty == true) ...[
                   ClipRRect(
                     borderRadius: BorderRadius.circular(8),
-                    child: Image.network(
-                      form['PoImageUrl']?.toString() ?? '',
+                    child: WebSafeNetworkImage(
+                      imageUrl: form['PoImageUrl']?.toString() ?? '',
                       height: 120,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                      missingBuilder: (_) => const SizedBox.shrink(),
                     ),
                   ),
                 ],

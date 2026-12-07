@@ -225,27 +225,7 @@ class PermintaanHargaRepository {
       );
       final url = response.data?['data']?['url']?.toString() ??
           response.data?['data']?.toString();
-      if (url != null && url.isNotEmpty) return url;
-    } catch (e) {
-      // ignore: avoid_print
-      print('Gagal upload base64 permintaan harga $nomor slot $slot: $e');
-    }
-
-    // Fallback ke endpoint internal multipart (bypass blokir status DONE 409 di server lama)
-    try {
-      final multipartFile = MultipartFile.fromBytes(
-        bytes,
-        filename: resolvedFilename,
-        contentType: DioMediaType('image', subType),
-      );
-      final formData = FormData.fromMap({'file': multipartFile});
-      final response = await _api.dio.post(
-        '/permintaan-harga-internal/$encodedNomor/gambar/$slot',
-        data: formData,
-        options: Options(extra: {'skipDedupe': true}),
-      );
-      return response.data?['data']?['url']?.toString() ??
-          response.data?['data']?.toString();
+      return url != null && url.isNotEmpty ? url : null;
     } catch (e) {
       // ignore: avoid_print
       print('Gagal upload gambar permintaan harga $nomor slot $slot: $e');
@@ -392,8 +372,8 @@ class PermintaanHargaRepository {
             .toList();
       }
       return [];
-    } catch (_) {
-      return [];
+    } catch (e) {
+      throw LoadFailure.from(e);
     }
   }
 
@@ -411,8 +391,8 @@ class PermintaanHargaRepository {
             .toList();
       }
       return [];
-    } catch (_) {
-      return [];
+    } catch (e) {
+      throw LoadFailure.from(e);
     }
   }
 
@@ -430,8 +410,8 @@ class PermintaanHargaRepository {
             .toList();
       }
       return [];
-    } catch (_) {
-      return [];
+    } catch (e) {
+      throw LoadFailure.from(e);
     }
   }
 

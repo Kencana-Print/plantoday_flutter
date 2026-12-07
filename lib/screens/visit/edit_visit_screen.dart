@@ -153,12 +153,6 @@ class _EditVisitScreenState extends ConsumerState<EditVisitScreen> {
                   : WebSafeNetworkImage(
                       imageUrl: networkUrl ?? '',
                       fit: BoxFit.contain,
-                      errorBuilder: (c, e, s) => Container(
-                        height: 200,
-                        color: Colors.white,
-                        alignment: Alignment.center,
-                        child: const Text('Foto tidak dapat dimuat'),
-                      ),
                     ),
             ),
             IconButton(
@@ -788,17 +782,11 @@ class _EditVisitScreenState extends ConsumerState<EditVisitScreen> {
                                                   width: double.infinity,
                                                   fit: BoxFit.cover,
                                                 )
-                                              : Image.network(
-                                                  photoUrlResolved!,
+                                              : WebSafeNetworkImage(
+                                                  imageUrl: photoUrlResolved!,
                                                   height: isDesktop ? 220 : (isTablet ? 190 : 160),
                                                   width: double.infinity,
                                                   fit: BoxFit.cover,
-                                                  errorBuilder: (ctx, err, stack) => Container(
-                                                    height: 160,
-                                                    color: const Color(0xFFF1F5F9),
-                                                    alignment: Alignment.center,
-                                                    child: const Text('Foto gagal dimuat'),
-                                                  ),
                                                 ),
                                         ),
                                         Positioned(

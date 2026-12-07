@@ -140,6 +140,8 @@ class AppTheme {
         labelStyle: GoogleFonts.dmSans(
           fontSize: 12,
           fontWeight: FontWeight.w700,
+          // Tanpa warna, label chip jadi tak terbaca di latar terang.
+          color: AppColors.ink,
         ),
       ),
       listTileTheme: ListTileThemeData(

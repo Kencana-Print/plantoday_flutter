@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/image_compress_helper.dart';
 import '../../../widgets/ui/app_card.dart';
+import '../../../widgets/web_safe_network_image.dart';
 
 class MapTabDesain extends StatelessWidget {
   final Map<String, dynamic> form;
@@ -159,12 +160,12 @@ class MapTabDesain extends StatelessWidget {
                       : (nomor.isNotEmpty && isEdit)
                       ? ClipRRect(
                           borderRadius: BorderRadius.circular(10),
-                          child: Image.network(
-                            form['ImageUrl']?.toString() ?? '',
+                          child: WebSafeNetworkImage(
+                            imageUrl: form['ImageUrl']?.toString() ?? '',
                             height: 240,
                             width: double.infinity,
                             fit: BoxFit.contain,
-                            errorBuilder: (_, _, _) => Container(
+                            missingBuilder: (_) => Container(
                               height: 160,
                               width: double.infinity,
                               decoration: BoxDecoration(

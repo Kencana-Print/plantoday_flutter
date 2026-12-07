@@ -820,7 +820,7 @@ class DetailImagePreview extends StatelessWidget {
                 WebSafeNetworkImage(
                   imageUrl: imageUrl,
                   fit: BoxFit.contain,
-                  errorBuilder: (_, _, _) {
+                  missingBuilder: (_) {
                     onError?.call();
                     return Center(
                       child: Padding(
@@ -836,9 +836,8 @@ class DetailImagePreview extends StatelessWidget {
                       ),
                     );
                   },
-                ),
-                // Lapisan ketuk di atas gambar, karena <img> web menelan klik.
-                Material(
+                  // Lapisan ketuk di atas gambar, karena <img> web menelan klik.
+                  overlay: Material(
                   color: Colors.transparent,
                   child: InkWell(
                     onTap: () =>
@@ -867,6 +866,7 @@ class DetailImagePreview extends StatelessWidget {
                     ),
                   ),
                 ),
+                ),
               ],
             ),
           ),
@@ -876,7 +876,13 @@ class DetailImagePreview extends StatelessWidget {
   }
 }
 
-void showDetailImageZoom(BuildContext context, String imageUrl, String title) {
+/// [bytes] untuk foto yang belum diunggah; kalau diisi, [imageUrl] diabaikan.
+void showDetailImageZoom(
+  BuildContext context,
+  String imageUrl,
+  String title, {
+  Uint8List? bytes,
+}) {
   final size = MediaQuery.sizeOf(context);
   final width = (size.width * 0.9).clamp(280.0, 900.0);
   final height = (size.height * 0.85).clamp(320.0, 720.0);
@@ -925,12 +931,19 @@ void showDetailImageZoom(BuildContext context, String imageUrl, String title) {
                 child: InteractiveViewer(
                   minScale: 0.8,
                   maxScale: 4.5,
-                  child: WebSafeNetworkImage(
+                  child: bytes != null
+                      ? Image.memory(
+                          bytes,
+                          fit: BoxFit.contain,
+                          width: double.infinity,
+                          height: double.infinity,
+                        )
+                      : WebSafeNetworkImage(
                     imageUrl: imageUrl,
                     fit: BoxFit.contain,
                     width: double.infinity,
                     height: double.infinity,
-                    errorBuilder: (_, _, _) => const Center(
+                    missingBuilder: (_) => const Center(
                       child: Text(
                         'Gambar tidak dapat dimuat atau belum diunggah',
                         textAlign: TextAlign.center,

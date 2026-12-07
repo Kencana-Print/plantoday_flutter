@@ -51,6 +51,12 @@ class _SalesOrderListScreenState extends ConsumerState<SalesOrderListScreen>
   );
 
   List<SalesOrderListItem> _items = [];
+
+  // Disaring di aplikasi: server sudah mengirim seluruh data periode.
+  String _status = 'ALL';
+  List<SalesOrderListItem> get _visible => _items
+      .where((e) => OpenClosedFilter.matches(_status, isClosed: e.isClosed))
+      .toList();
   bool _isLoading = false;
   String _selectedWorkshop = 'ALL';
 
@@ -413,7 +419,7 @@ class _SalesOrderListScreenState extends ConsumerState<SalesOrderListScreen>
                                         ),
                                       ),
                                       child: Text(
-                                        '${_items.length} Data',
+                                        '${_visible.length} Data',
                                         style: const TextStyle(
                                           fontSize: 11,
                                           fontWeight: FontWeight.w800,
@@ -426,6 +432,16 @@ class _SalesOrderListScreenState extends ConsumerState<SalesOrderListScreen>
                               ),
                             ),
                             const SizedBox(height: 10),
+
+                            // Filter Status Chips
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: OpenClosedFilter(
+                                value: _status,
+                                onChanged: (v) => setState(() => _status = v),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
 
                             // Filter Workshop Chips
                             Align(
@@ -518,13 +534,15 @@ class _SalesOrderListScreenState extends ConsumerState<SalesOrderListScreen>
                   ],
                   isLoading: _isLoading,
                   error: loadError,
-                  isEmpty: _items.isEmpty,
-                  emptyText: 'Tidak ada data Sales Order pada periode ini.',
+                  isEmpty: _visible.isEmpty,
+                  emptyText: _status == 'ALL'
+                      ? 'Tidak ada data Sales Order pada periode ini.'
+                      : 'Tidak ada SO berstatus ${_status == 'OPEN' ? 'Open' : 'Closed'} pada periode ini.',
                   onRefresh: () => _fetchList(silent: true),
                   sliver: ResponsiveCardSliver(
                     horizontalPadding: horizontalPadding,
-                    itemCount: _items.length,
-                    itemBuilder: (context, idx) => _buildSoCard(_items[idx]),
+                    itemCount: _visible.length,
+                    itemBuilder: (context, idx) => _buildSoCard(_visible[idx]),
                   ),
                 ),
               ),
