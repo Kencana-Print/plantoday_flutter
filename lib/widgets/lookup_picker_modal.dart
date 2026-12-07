@@ -802,6 +802,7 @@ class _PenawaranItemPickerSheetState
       itemBuilder: (context, index) {
         final d = pageItems[index];
         final id = d['id']?.toString() ?? '';
+        final status = d['Status']?.toString().toUpperCase() ?? '';
         final nama = d['Nama']?.toString() ?? '-';
         final bahan = d['Bahan']?.toString() ?? '';
         final ukuran = d['Ukuran']?.toString() ?? '';
@@ -815,9 +816,11 @@ class _PenawaranItemPickerSheetState
           onTap: () => Navigator.pop(context, d),
           disabled: false,
           title: nama,
-          secondaryBadgeText: id.isNotEmpty ? 'ID: $id' : null,
-          secondaryBadgeColor: const Color(0xFFF1F5F9),
-          secondaryBadgeTextColor: const Color(0xFF475569),
+          secondaryBadgeText: status == 'CLOSE' || status == 'BATAL'
+              ? status
+              : null,
+          secondaryBadgeColor: const Color(0xFFFEF3C7),
+          secondaryBadgeTextColor: const Color(0xFFB45309),
           badgeText: id.isNotEmpty ? 'ID: $id' : null,
           badgeColor: const Color(0xFFE0E7FF),
           badgeTextColor: const Color(0xFF475569),

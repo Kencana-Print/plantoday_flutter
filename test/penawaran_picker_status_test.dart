@@ -28,16 +28,14 @@ Map<String, dynamic> _row({
 
 void main() {
   group('resolvePenawaranPickerStatus', () {
-    test('belum approval tidak bisa dipilih', () {
+    test('belum approval hanya diberi tanda', () {
       final status = resolvePenawaranPickerStatus(_row(approved: 0, open: 2, total: 2));
-      expect(status.selectable, isFalse);
       expect(status.badge, 'Belum Approval');
       expect(status.tone, PenawaranPickerTone.warning);
     });
 
     test('item masih OPEN bisa dipilih tanpa badge', () {
       final status = resolvePenawaranPickerStatus(_row(open: 2, total: 2));
-      expect(status.selectable, isTrue);
       expect(status.badge, isNull);
       expect(status.tone, PenawaranPickerTone.neutral);
     });
@@ -46,7 +44,6 @@ void main() {
       final status = resolvePenawaranPickerStatus(
         _row(open: 1, close: 1, total: 2, usedByMap: 1, mapNomor: 'MAP-09'),
       );
-      expect(status.selectable, isTrue);
       expect(status.badge, 'Sebagian Dipakai MAP');
       expect(status.tone, PenawaranPickerTone.info);
       expect(status.hint, contains('MAP-09'));
@@ -56,7 +53,6 @@ void main() {
       final status = resolvePenawaranPickerStatus(
         _row(close: 2, total: 2, usedByMap: 1, mapNomor: 'MAP-10'),
       );
-      expect(status.selectable, isFalse);
       expect(status.badge, 'Sudah Dipakai MAP');
       expect(status.tone, PenawaranPickerTone.info);
       expect(status.hint, contains('MAP-10'));
@@ -65,14 +61,12 @@ void main() {
 
     test('semua item BATAL diberi label Dibatalkan', () {
       final status = resolvePenawaranPickerStatus(_row(batal: 2, total: 2));
-      expect(status.selectable, isFalse);
       expect(status.badge, 'Dibatalkan');
       expect(status.tone, PenawaranPickerTone.danger);
     });
 
     test('semua item CLOSE tanpa jejak MAP diberi label netral', () {
       final status = resolvePenawaranPickerStatus(_row(close: 2, total: 2));
-      expect(status.selectable, isFalse);
       expect(status.badge, 'Semua Item CLOSE');
       expect(status.tone, PenawaranPickerTone.neutral);
     });
@@ -81,14 +75,12 @@ void main() {
       final status = resolvePenawaranPickerStatus(
         _row(close: 1, batal: 1, total: 2),
       );
-      expect(status.selectable, isFalse);
       expect(status.badge, 'Tidak Ada Item Aktif');
       expect(status.tone, PenawaranPickerTone.neutral);
     });
 
-    test('penawaran tanpa item tidak bisa dipilih', () {
+    test('penawaran tanpa item diberi tanda', () {
       final status = resolvePenawaranPickerStatus(_row(total: 0));
-      expect(status.selectable, isFalse);
       expect(status.badge, 'Tidak Ada Item');
       expect(status.tone, PenawaranPickerTone.danger);
     });
@@ -99,7 +91,15 @@ void main() {
         'is_approved': 1,
         'has_open_item': 1,
       });
-      expect(status.selectable, isTrue);
+      expect(status.badge, isNull);
+      expect(status.tone, PenawaranPickerTone.neutral);
+    });
+
+    test('belum approval tidak menutupi peringatan pemakaian MAP', () {
+      final status = resolvePenawaranPickerStatus(
+        _row(approved: 0, close: 2, total: 2, usedByMap: 1, mapNomor: 'MAP-11'),
+      );
+      expect(status.badge, 'Sudah Dipakai MAP');
     });
   });
 }

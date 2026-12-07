@@ -492,10 +492,15 @@ class _PermintaanHargaDetailScreenState
       'NEGO',
       'BELUM DIVERIFIKASI',
       'BELUM_DIVERIFIKASI',
+      'MINTA',
     ];
     if (!allowedStatuses.contains(status)) {
       return false;
     }
+
+    // MINTA: backend mengizinkan manager/marketing atau sales pemilik, dan
+    // hanya mengirim data milik sendiri ke selain manager/marketing.
+    if (status == 'MINTA') return true;
 
     if (user.isManager) {
       return true;

@@ -113,10 +113,18 @@ class SalesOrderTabSpesifikasi extends StatelessWidget {
             : null;
         if (tglSpk != null) {
           if (minHari != null) {
-            firstDate = DateTime(tglSpk.year, tglSpk.month, tglSpk.day + minHari);
+            firstDate = DateTime(
+              tglSpk.year,
+              tglSpk.month,
+              tglSpk.day + minHari,
+            );
           }
           if (maxHari != null) {
-            lastDate = DateTime(tglSpk.year, tglSpk.month, tglSpk.day + maxHari);
+            lastDate = DateTime(
+              tglSpk.year,
+              tglSpk.month,
+              tglSpk.day + maxHari,
+            );
           }
         }
       }
@@ -386,17 +394,24 @@ class SalesOrderTabSpesifikasi extends StatelessWidget {
                           form['Tanggal']?.toString() ?? '',
                         ),
                         child: InputDecorator(
-                          decoration: const InputDecoration(
+                          isEmpty: (form['Tanggal']?.toString() ?? '').isEmpty,
+                          decoration: InputDecoration(
                             labelText: 'Tanggal *',
-                            contentPadding: EdgeInsets.symmetric(
+                            errorText: invalidFields.contains('Tanggal')
+                                ? 'Wajib diisi'
+                                : null,
+                            contentPadding: const EdgeInsets.symmetric(
                               horizontal: 12,
                               vertical: 8,
                             ),
-                            border: OutlineInputBorder(),
-                            suffixIcon: Icon(Icons.calendar_today, size: 18),
+                            border: const OutlineInputBorder(),
+                            suffixIcon: const Icon(
+                              Icons.calendar_today,
+                              size: 18,
+                            ),
                           ),
                           child: Text(
-                            form['Tanggal']?.toString() ?? '-',
+                            form['Tanggal']?.toString() ?? '',
                             style: const TextStyle(fontSize: 13),
                           ),
                         ),
@@ -411,17 +426,21 @@ class SalesOrderTabSpesifikasi extends StatelessWidget {
                           form['Dateline']?.toString() ?? '',
                         ),
                         child: InputDecorator(
-                          decoration: const InputDecoration(
+                          isEmpty: (form['Dateline']?.toString() ?? '').isEmpty,
+                          decoration: InputDecoration(
                             labelText: 'Dateline *',
-                            contentPadding: EdgeInsets.symmetric(
+                            errorText: invalidFields.contains('Dateline')
+                                ? 'Wajib diisi'
+                                : null,
+                            contentPadding: const EdgeInsets.symmetric(
                               horizontal: 12,
                               vertical: 8,
                             ),
-                            border: OutlineInputBorder(),
-                            suffixIcon: Icon(Icons.event, size: 18),
+                            border: const OutlineInputBorder(),
+                            suffixIcon: const Icon(Icons.event, size: 18),
                           ),
                           child: Text(
-                            form['Dateline']?.toString() ?? '-',
+                            form['Dateline']?.toString() ?? '',
                             style: const TextStyle(fontSize: 13),
                           ),
                         ),
@@ -449,6 +468,28 @@ class SalesOrderTabSpesifikasi extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 12),
+                _LangkahReferensi(
+                  nomor: 1,
+                  judul: 'Pesanan ulang (opsional)',
+                  terisi: (form['Repeat']?.toString().isNotEmpty ?? false),
+                ),
+                ReferencePickerField(
+                  label: 'Repeat SO',
+                  value: form['Repeat']?.toString() ?? '',
+                  placeholder: 'Pilih Repeat SO...',
+                  onTap: onSelectRepeatSo,
+                  onClear: () => onChange('Repeat', ''),
+                ),
+                const _PanahLangkah(),
+                _LangkahReferensi(
+                  nomor: 2,
+                  judul: const ['BU', 'WP', 'JS', 'JK'].contains(joKode)
+                      ? 'MAP atau SJ Memo (wajib salah satu)'
+                      : 'MAP atau SJ Memo',
+                  terisi:
+                      (form['Memo']?.toString().isNotEmpty ?? false) ||
+                      (form['NomorMemo']?.toString().isNotEmpty ?? false),
+                ),
                 ReferencePickerField(
                   label: 'No. MAP',
                   value:
@@ -534,15 +575,12 @@ class SalesOrderTabSpesifikasi extends StatelessWidget {
                     },
                   ),
                 ],
-                const SizedBox(height: 12),
-                ReferencePickerField(
-                  label: 'Repeat SO',
-                  value: form['Repeat']?.toString() ?? '',
-                  placeholder: 'Pilih Repeat SO...',
-                  onTap: onSelectRepeatSo,
-                  onClear: () => onChange('Repeat', ''),
+                const _PanahLangkah(),
+                _LangkahReferensi(
+                  nomor: 3,
+                  judul: 'Penawaran',
+                  terisi: (form['NoPenawaran']?.toString().isNotEmpty ?? false),
                 ),
-                const SizedBox(height: 12),
                 ReferencePickerField(
                   label: 'No. Penawaran',
                   value: form['NoPenawaran']?.toString().isNotEmpty == true
@@ -571,12 +609,14 @@ class SalesOrderTabSpesifikasi extends StatelessWidget {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text(
-                            'Ambil stok dari Gudang DC (Opsional)',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF334155),
+                          const Expanded(
+                            child: Text(
+                              'Ambil stok dari Gudang DC (Opsional)',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF334155),
+                              ),
                             ),
                           ),
                           if (!isDivisi3 &&
@@ -1402,6 +1442,74 @@ class SalesOrderTabSpesifikasi extends StatelessWidget {
           ),
           const SizedBox(height: 20),
         ],
+      ),
+    );
+  }
+}
+
+class _LangkahReferensi extends StatelessWidget {
+  final int nomor;
+  final String judul;
+  final bool terisi;
+
+  const _LangkahReferensi({
+    required this.nomor,
+    required this.judul,
+    required this.terisi,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 11,
+            backgroundColor: terisi
+                ? const Color(0xFF15803D)
+                : AppColors.primary,
+            child: terisi
+                ? const Icon(Icons.check, size: 14, color: Colors.white)
+                : Text(
+                    '$nomor',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              judul,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF334155),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PanahLangkah extends StatelessWidget {
+  const _PanahLangkah();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Center(
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: 6),
+        child: Icon(
+          Icons.arrow_downward_rounded,
+          size: 18,
+          color: Color(0xFF94A3B8),
+        ),
       ),
     );
   }

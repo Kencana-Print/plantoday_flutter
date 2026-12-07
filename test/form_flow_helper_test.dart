@@ -46,9 +46,28 @@ void main() {
       expect(missing.map((e) => e.fieldKey).toList(), equals(['AccTanggal', 'AccImage']));
     });
 
+    test('tanggal dan dateline SO kosong dihitung belum diisi', () {
+      List<String> keys(Map<String, dynamic> form) => getSalesOrderMissingFields(
+        form,
+        isEditMode: false,
+        wasApprovedOnLoad: false,
+        hasAccImage: false,
+        totalQtySize: 0,
+        hasAlokasi: false,
+        totalQtyAlokasi: 0,
+      ).map((e) => e.fieldKey).toList();
+
+      expect(keys({'Tanggal': '', 'Dateline': ''}), containsAll(['Tanggal', 'Dateline']));
+      final terisi = keys({'Tanggal': '2026-12-07', 'Dateline': '2026-12-10'});
+      expect(terisi, isNot(contains('Tanggal')));
+      expect(terisi, isNot(contains('Dateline')));
+    });
+
     test('getSalesOrderMissingFields validates dimensions, and garmen size', () {
       final missingMmt = getSalesOrderMissingFields(
         {
+          'Tanggal': '2026-12-07',
+          'Dateline': '2026-12-10',
           'Divisi': '1',
           'PerushKode': 'SM',
           'CustKode': 'C01',
@@ -78,6 +97,8 @@ void main() {
 
       final missingGarmen = getSalesOrderMissingFields(
         {
+          'Tanggal': '2026-12-07',
+          'Dateline': '2026-12-10',
           'Divisi': '4',
           'PerushKode': 'SM',
           'CustKode': 'C01',
@@ -130,6 +151,8 @@ void main() {
     test('getSalesOrderMissingFields enforces JO_WAJIB_MAP and Divisi 3 ACC bypass', () {
       final missingWajibMap = getSalesOrderMissingFields(
         {
+          'Tanggal': '2026-12-07',
+          'Dateline': '2026-12-10',
           'Divisi': '4',
           'PerushKode': 'SM',
           'CustKode': 'C01',
@@ -155,6 +178,8 @@ void main() {
 
       final satisfiedBySjMemo = getSalesOrderMissingFields(
         {
+          'Tanggal': '2026-12-07',
+          'Dateline': '2026-12-10',
           'Divisi': '4',
           'PerushKode': 'SM',
           'CustKode': 'C01',
@@ -181,6 +206,8 @@ void main() {
 
       final missingDivisi3 = getSalesOrderMissingFields(
         {
+          'Tanggal': '2026-12-07',
+          'Dateline': '2026-12-10',
           'Divisi': '3',
           'PerushKode': 'SM',
           'CustKode': 'DC',

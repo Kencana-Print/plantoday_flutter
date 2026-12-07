@@ -4,16 +4,16 @@
 /// baris hasil `GET /api/lookups/penawaran` yang kini membawa agregat status
 /// item (`open_count`, `close_count`, `batal_count`, `total_count`) dan
 /// penanda pemakaian MAP (`used_by_map`, `map_nomor`).
+///
+/// Hanya informasi: seperti di Manksi, semua penawaran tetap bisa dipilih.
 enum PenawaranPickerTone { neutral, info, warning, danger }
 
 class PenawaranPickerStatus {
-  final bool selectable;
   final String? badge;
   final String hint;
   final PenawaranPickerTone tone;
 
   const PenawaranPickerStatus({
-    required this.selectable,
     required this.badge,
     required this.hint,
     required this.tone,
@@ -53,33 +53,32 @@ PenawaranPickerStatus resolvePenawaranPickerStatus(
   final usedByMap = _asBool(item['used_by_map']);
   final mapNomor = item['map_nomor']?.toString().trim() ?? '';
 
-  final selectable = isApproved && hasOpenItem;
-
-  if (!isApproved) {
-    return const PenawaranPickerStatus(
-      selectable: false,
-      badge: 'Belum Approval',
-      hint: 'Menunggu approval penawaran (belum bisa dipilih)',
-      tone: PenawaranPickerTone.warning,
-    );
-  }
-
   final mapInfo = mapNomor.isNotEmpty ? ' MAP $mapNomor' : ' MAP';
 
   if (hasOpenItem) {
-    return PenawaranPickerStatus(
-      selectable: selectable,
-      badge: usedByMap ? 'Sebagian Dipakai MAP' : null,
-      hint: usedByMap
-          ? 'Sebagian item sudah dipakai$mapInfo, pilih item yang masih OPEN'
-          : 'Ketuk untuk memilih barang penawaran',
-      tone: usedByMap ? PenawaranPickerTone.info : PenawaranPickerTone.neutral,
+    if (usedByMap) {
+      return PenawaranPickerStatus(
+        badge: 'Sebagian Dipakai MAP',
+        hint: 'Sebagian item sudah dipakai$mapInfo',
+        tone: PenawaranPickerTone.info,
+      );
+    }
+    if (!isApproved) {
+      return const PenawaranPickerStatus(
+        badge: 'Belum Approval',
+        hint: 'Ketuk untuk memilih barang penawaran',
+        tone: PenawaranPickerTone.warning,
+      );
+    }
+    return const PenawaranPickerStatus(
+      badge: null,
+      hint: 'Ketuk untuk memilih barang penawaran',
+      tone: PenawaranPickerTone.neutral,
     );
   }
 
   if (totalCount == 0) {
     return const PenawaranPickerStatus(
-      selectable: false,
       badge: 'Tidak Ada Item',
       hint: 'Penawaran belum memiliki item barang',
       tone: PenawaranPickerTone.danger,
@@ -88,7 +87,6 @@ PenawaranPickerStatus resolvePenawaranPickerStatus(
 
   if (batalCount > 0 && batalCount == totalCount) {
     return const PenawaranPickerStatus(
-      selectable: false,
       badge: 'Dibatalkan',
       hint: 'Seluruh item penawaran berstatus BATAL',
       tone: PenawaranPickerTone.danger,
@@ -97,7 +95,6 @@ PenawaranPickerStatus resolvePenawaranPickerStatus(
 
   if (usedByMap && closeCount > 0 && closeCount == totalCount) {
     return PenawaranPickerStatus(
-      selectable: false,
       badge: 'Sudah Dipakai MAP',
       hint: 'Seluruh item sudah dipakai$mapInfo',
       tone: PenawaranPickerTone.info,
@@ -106,7 +103,6 @@ PenawaranPickerStatus resolvePenawaranPickerStatus(
 
   if (closeCount > 0 && closeCount == totalCount) {
     return const PenawaranPickerStatus(
-      selectable: false,
       badge: 'Semua Item CLOSE',
       hint: 'Seluruh item penawaran berstatus CLOSE',
       tone: PenawaranPickerTone.neutral,
@@ -114,7 +110,6 @@ PenawaranPickerStatus resolvePenawaranPickerStatus(
   }
 
   return const PenawaranPickerStatus(
-    selectable: false,
     badge: 'Tidak Ada Item Aktif',
     hint: 'Tidak ada item penawaran yang masih OPEN',
     tone: PenawaranPickerTone.neutral,

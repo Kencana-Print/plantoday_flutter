@@ -91,12 +91,12 @@ class _SalesOrderFormScreenState extends ConsumerState<SalesOrderFormScreen>
   }
 
   void _initDefaultForm({bool applyInitialData = true}) {
-    final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
     _formData.clear();
     _formData.addAll({
       'Nomor': '',
-      'Tanggal': today,
-      'Dateline': today,
+      // Sengaja kosong agar user sadar belum mengisinya.
+      'Tanggal': '',
+      'Dateline': '',
       'Divisi': '1',
       'StatusKerja': 'STANDART',
       'Tipe': '',
@@ -188,7 +188,10 @@ class _SalesOrderFormScreenState extends ConsumerState<SalesOrderFormScreen>
       if (_isEditMode) {
         final detail = await repo.getDetail(widget.nomor!);
         if (detail != null) {
-          final blocked = soEditBlockReason(ref.read(authProvider).user, detail);
+          final blocked = soEditBlockReason(
+            ref.read(authProvider).user,
+            detail,
+          );
           if (blocked != null) {
             if (!mounted) return;
             AppToast.warning(context, 'Tidak bisa diedit: $blocked');
@@ -660,13 +663,8 @@ class _SalesOrderFormScreenState extends ConsumerState<SalesOrderFormScreen>
 
   Future<void> _pilihMemoMap() async {
     if (_isMapLocked) return;
-    final item = await showMapPickerModal(
-      context,
-      cusKode: _formData['CustKode']?.toString(),
-      perushKode: _formData['PerushKode']?.toString(),
-      divisi: _formData['Divisi']?.toString(),
-      title: 'Pilih MAP Garmen',
-    );
+    // Selaras Manksi: daftar tidak disaring oleh isian form.
+    final item = await showMapPickerModal(context, title: 'Pilih No. MAP');
     if (item == null || !mounted) return;
 
     final no = item['Nomor']?.toString().trim() ?? '';
@@ -834,15 +832,37 @@ class _SalesOrderFormScreenState extends ConsumerState<SalesOrderFormScreen>
     final item = await showSpkPickerModal(
       context,
       filterMode: 'so',
-      cusKode: _formData['CustKode']?.toString(),
-      perushKode: _formData['PerushKode']?.toString(),
-      divisi: _formData['Divisi']?.toString(),
       title: 'Repeat dari Sales Order Lama',
     );
     if (item == null || !mounted) return;
 
     final no = item['Nomor']?.toString().trim() ?? '';
     if (no.isEmpty) return;
+
+    final map = _formData['Memo']?.toString().trim() ?? '';
+    if (map.isNotEmpty) {
+      final lanjut = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Timpa data dari MAP?'),
+          content: Text(
+            'No. MAP $map sudah terisi. Repeat SO $no akan menimpa data dari '
+            'MAP (termasuk customer), sedangkan nomor MAP tetap terpasang.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Timpa'),
+            ),
+          ],
+        ),
+      );
+      if (lanjut != true || !mounted) return;
+    }
 
     final repo = ref.read(salesOrderRepositoryProvider);
     final res = await repo.getRepeatDetail(no);
@@ -1214,6 +1234,13 @@ class _SalesOrderFormScreenState extends ConsumerState<SalesOrderFormScreen>
     setState(() => _showValidationErrors = true);
 
     // 1. Validasi Wajib Header
+    for (final key in ['Tanggal', 'Dateline']) {
+      if (_formData[key]?.toString().trim().isEmpty ?? true) {
+        AppToast.error(context, '$key harus diisi.');
+        _tabController.animateTo(0);
+        return;
+      }
+    }
     if (_formData['PerushKode']?.toString().trim().isEmpty ?? true) {
       AppToast.error(context, 'Perusahaan harus diisi.');
       _tabController.animateTo(0);
@@ -1897,10 +1924,23 @@ class _SalesOrderFormScreenState extends ConsumerState<SalesOrderFormScreen>
                     icon: Icons.confirmation_number_outlined,
                     title: 'No. MAP / SJ Memo',
                     points: const [
-                      'Wajib untuk Jenis Order BU, WP, JS, dan JK.',
-                      'Bisa memakai No. MAP atau SJ Memo sebagai pengganti.',
-                      'Divisi Garmen (4): MAP wajib dan harus sudah BAST',
-                      'Divisi MMT (5) dan Spanduk (1): No. MAP tidak wajib.',
+                      'Jenis Order BU, WP, JS, dan JK: wajib isi No. MAP atau SJ Memo (cukup salah satu). Jenis Order lain boleh dikosongkan.',
+                      'Pilih No. MAP: data SO (customer, sales, jenis order, spesifikasi, harga, dll.) terisi dari MAP. Jika MAP itu ada di satu SJ Memo saja, SJ Memo ikut terisi dan terkunci.',
+                      'Pilih SJ Memo: pilih salah satu MAP di dalamnya (otomatis jika hanya satu). Data SO terisi dari MAP tersebut dan No. MAP terkunci.',
+                      'Menghapus nomor yang dipilih juga menghapus nomor yang terisi otomatis. Data lain yang sudah tersalin tidak ikut terhapus.',
+                      'Divisi Garmen (4): MAP yang dipakai harus sudah dibuatkan Cetak BAST.',
+                    ],
+                  ),
+                  _buildKetentuanItem(
+                    icon: Icons.repeat_rounded,
+                    title: 'Repeat SO',
+                    points: const [
+                      'Opsional. Dipakai untuk pesanan ulang dengan menyalin data dari SO lama.',
+                      'Yang disalin: nama, customer, sales, jenis order, spesifikasi, warna, harga, dan ukuran per size.',
+                      'Jumlah pesanan dan qty per size dikosongkan, wajib diisi ulang.',
+                      'No. MAP, SJ Memo, PO, tanggal, dan ACC tidak disalin. Repeat SO juga tidak menggantikan kewajiban No. MAP / SJ Memo.',
+                      'Data yang sudah diisi akan tertimpa. Pilih Repeat SO lebih dulu, baru No. MAP.',
+                      'Menghapus Repeat SO hanya menghapus nomor referensinya; data yang tersalin tetap ada.',
                     ],
                   ),
                   _buildKetentuanItem(
@@ -1916,9 +1956,9 @@ class _SalesOrderFormScreenState extends ConsumerState<SalesOrderFormScreen>
                     title: 'Dateline / Batas Waktu',
                     points: [
                       'Dateline PO harus >= Tanggal PO.',
-                      'Rangkaian tanggal sebenarnya ditetapkan oleh sistem berdasarkan Divisi, Jenis Order, dan Status Kerja.',
+                      'Rangkaian tanggal ditetapkan oleh sistem berdasarkan Divisi, Jenis Order, dan Status Kerja.',
                       'Jika dateline di luar rentang yang ditetapkan, sistem menolak penyimpanan dengan pesan error.',
-                      'Khusus Divisi 6 + TOP URGENT: dateline sebelum batas minimum memerlukan ACC kepentingan.',
+                      'Khusus TOP URGENT: dateline sebelum batas minimum memerlukan ACC kepentingan.',
                     ],
                   ),
                   // _buildKetentuanItem(

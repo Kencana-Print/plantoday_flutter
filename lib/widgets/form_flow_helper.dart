@@ -98,6 +98,11 @@ List<FormCheckItem> getSalesOrderMissingFields(
   final isDivisi4 = divisiStr == '4';
   final qtyOrder = (form['Jumlah'] as num?)?.toInt() ?? 0;
 
+  for (final key in ['Tanggal', 'Dateline']) {
+    if (form[key]?.toString().trim().isEmpty ?? true) {
+      missing.add(FormCheckItem(fieldKey: key, label: key, tabIndex: 0));
+    }
+  }
   if ((form['PerushKode']?.toString().trim().isEmpty ?? true)) {
     missing.add(const FormCheckItem(fieldKey: 'PerushKode', label: 'Perusahaan', tabIndex: 0));
   }

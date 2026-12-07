@@ -16,6 +16,7 @@ import '../../engines/ongkir_engine.dart';
 import '../../models/permintaan_harga_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../repositories/permintaan_harga_repository.dart';
+import '../../widgets/aksesoris_thumbnail.dart';
 import '../../widgets/customer_picker_modal.dart';
 import '../../widgets/form_confirm_dialog.dart';
 import '../../widgets/ui/app_button.dart';
@@ -10847,6 +10848,7 @@ class _PermintaanHargaFormScreenState
                         item['mha_ket'] ?? item['ket'] ?? item['nama'] ?? '';
                     final tarif = _toNumAny(item['mha_rp'] ?? item['tarif']);
                     return ListTile(
+                      leading: AksesorisThumbnail(ket: ket.toString()),
                       title: Text(
                         ket,
                         style: const TextStyle(
