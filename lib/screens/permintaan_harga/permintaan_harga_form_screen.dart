@@ -231,6 +231,18 @@ class _PermintaanHargaFormScreenState
   String? _praOrderKainWarning;
   String? _praOrderRawKain;
 
+  // Jenis Order (wajib, semua divisi) + Tgl Rencana Kirim (wajib)
+  String _joKode = '';
+  List<Map<String, String>> _joList = [];
+  bool _isLoadingJo = false;
+  DateTime? _tglKirim;
+
+  // Kapasitas tanggal Divisi 4 (peringatan non-blocking ala Manksi,
+  // kecuali status MELEBIHI yang juga diblokir di validator)
+  KapasitasTanggalInfo? _kapasitasInfo;
+  Timer? _kapasitasDebounce;
+  int _kapasitasSeq = 0;
+
   // SPANDUK (Divisi 1)
   String _spandukMetode = 'MANUAL'; // 'MANUAL' | 'MACHINE'
   double _spandukLebar = 0; // cm
@@ -474,6 +486,8 @@ class _PermintaanHargaFormScreenState
     _customOngkirValController.addListener(_onDimensionOrQtyChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadMasterOptions();
+      _loadJenisOrderList(_selectedDivisi);
+      _scheduleKapasitasCheck();
     });
   }
 
@@ -481,6 +495,7 @@ class _PermintaanHargaFormScreenState
     if (mounted) {
       setState(() {});
     }
+    _scheduleKapasitasCheck();
   }
 
   void _initFromInitialData() {
@@ -491,6 +506,12 @@ class _PermintaanHargaFormScreenState
     _customerNamaController.text = d.cusNama;
     _selectedCustomerKode = d.cusKode;
     _barangController.text = d.nama;
+    _joKode = d.joKode;
+    if (d.tglKirim.isNotEmpty) {
+      try {
+        _tglKirim = DateTime.parse(d.tglKirim.substring(0, 10));
+      } catch (_) {}
+    }
     if (d.jmlOrder > 0) _qtyController.text = d.jmlOrder.toInt().toString();
 
     if (d.tanggal.isNotEmpty) {
@@ -770,6 +791,7 @@ class _PermintaanHargaFormScreenState
 
   @override
   void dispose() {
+    _kapasitasDebounce?.cancel();
     _qtyController.removeListener(_onDimensionOrQtyChanged);
     _panjangController.removeListener(_onDimensionOrQtyChanged);
     _lebarController.removeListener(_onDimensionOrQtyChanged);
@@ -1679,6 +1701,22 @@ class _PermintaanHargaFormScreenState
       final ukuran = data['ukuran']?.toString() ?? '';
       if (ukuran.isNotEmpty) _ukuranController.text = ukuran;
 
+      final joKodePro =
+          data['joKode']?.toString() ?? data['pro_jo_kode']?.toString() ?? '';
+      if (joKodePro.isNotEmpty) {
+        _joKode = joKodePro;
+      }
+
+      final tglKirimPro =
+          data['tglKirim']?.toString() ??
+          data['pro_tgl_kirim']?.toString() ??
+          '';
+      if (tglKirimPro.isNotEmpty) {
+        try {
+          _tglKirim = DateTime.parse(tglKirimPro.substring(0, 10));
+        } catch (_) {}
+      }
+
       final List<String> ketParts = [];
       if (rawKainNotMatched != null) {
         final divisiLabel = _selectedDivisi == '4'
@@ -1710,6 +1748,8 @@ class _PermintaanHargaFormScreenState
     if (_selectedCustomerKode.isNotEmpty) {
       _fetchCustomerHistory(_selectedCustomerKode);
     }
+    _loadJenisOrderList(_selectedDivisi);
+    _scheduleKapasitasCheck();
     if (mounted) {
       if (rawKainNotMatched != null) {
         final divisiLabel = targetDivisi == '4'
@@ -1945,6 +1985,15 @@ class _PermintaanHargaFormScreenState
     }
     if (_selectedDivisi.trim().isEmpty) {
       return 'Divisi pekerjaan wajib dipilih';
+    }
+    if (_joKode.trim().isEmpty) {
+      return 'Jenis Order wajib dipilih';
+    }
+    if (_tglKirim == null) {
+      return 'Tgl Rencana Kirim wajib diisi';
+    }
+    if (_selectedDivisi == '4' && _kapasitasInfo?.status == 'MELEBIHI') {
+      return 'Tgl Rencana Kirim penuh (kapasitas terlampaui), pilih tanggal lain';
     }
 
     final qty = _toNumCurrency(_qtyController.text);
@@ -2644,6 +2693,10 @@ class _PermintaanHargaFormScreenState
       'is_tanpa_kalkulasi': isBypassEffective,
       'is_custom_kain': _isCustomBahan,
       'mh_dateorder': ymdFormat.format(_rencanaOrderDate),
+      'mh_jo_kode': _joKode,
+      'mh_tgl_kirim': _tglKirim != null
+          ? ymdFormat.format(_tglKirim!)
+          : null,
       'mh_kain': finalSubmitKain,
       'mh_panjang': _toNumDecimal(_panjangController.text),
       'mh_lebar': _selectedDivisi == '1'
@@ -3820,6 +3873,123 @@ class _PermintaanHargaFormScreenState
                   _buildDivisiChip('4', '4 - GARMEN'),
                 ],
               ),
+              const SizedBox(height: 12),
+
+              // Jenis Order (wajib semua divisi; lookup mengikuti divisi)
+              _fieldLabel('Jenis Order'),
+              const SizedBox(height: 6),
+              DropdownButtonFormField<String>(
+                key: ValueKey('jo:$_selectedDivisi:$_joKode'),
+                initialValue: _joList.any((j) => j['kode'] == _joKode)
+                    ? _joKode
+                    : null,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  hintText: _isLoadingJo
+                      ? 'Memuat Jenis Order...'
+                      : 'Pilih Jenis Order',
+                  hintStyle: const TextStyle(
+                    fontSize: 12.5,
+                    color: Color(0xFF94A3B8),
+                  ),
+                  filled: true,
+                  fillColor: const Color(0xFFF8FAFC),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 12,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                  ),
+                ),
+                items: _joList
+                    .map(
+                      (j) => DropdownMenuItem<String>(
+                        value: j['kode'],
+                        child: Text(
+                          (j['kode'] ?? '').isEmpty
+                              ? (j['nama'] ?? '')
+                              : '${j['kode']} - ${j['nama']}',
+                          style: const TextStyle(fontSize: 13),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (val) {
+                  if (val == null) return;
+                  setState(() => _joKode = val);
+                  _scheduleKapasitasCheck();
+                },
+              ),
+              const SizedBox(height: 12),
+
+              // Tgl Rencana Kirim (wajib)
+              _fieldLabel('Tgl Rencana Kirim'),
+              const SizedBox(height: 6),
+              InkWell(
+                onTap: _pickTglKirim,
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFCBD5E1)),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _tglKirim == null
+                              ? 'Pilih tanggal'
+                              : DateFormat(
+                                  'dd-MM-yyyy',
+                                ).format(_tglKirim!),
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: _tglKirim == null
+                                ? const Color(0xFF94A3B8)
+                                : const Color(0xFF475569),
+                          ),
+                        ),
+                      ),
+                      if (_tglKirim != null)
+                        IconButton(
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            size: 18,
+                            color: Color(0xFF94A3B8),
+                          ),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 28,
+                            minHeight: 28,
+                          ),
+                          onPressed: () {
+                            setState(() => _tglKirim = null);
+                            _scheduleKapasitasCheck();
+                          },
+                        ),
+                      const Icon(
+                        Icons.calendar_month_rounded,
+                        size: 18,
+                        color: Color(0xFF4F46E5),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              _buildKapasitasAlert(),
             ],
           ),
         ),
@@ -9883,6 +10053,10 @@ class _PermintaanHargaFormScreenState
       _budgetController.clear();
       _isDirectBypass = false;
 
+      // Reset Jenis Order + kapasitas: lookup JO mengikuti divisi baru
+      _joKode = '';
+      _kapasitasInfo = null;
+
       // 6. Reset pra-order jika divisi pra-order berbeda dengan divisi baru
       if (_selectedPraOrderDetail != null) {
         final poDiv = (_selectedPraOrderDetail?['divisi'] ?? '').toString();
@@ -9899,6 +10073,216 @@ class _PermintaanHargaFormScreenState
         _loadGarmenLookups();
       }
     });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadJenisOrderList(newDivisi);
+    });
+  }
+
+  // --- JENIS ORDER + TGL RENCANA KIRIM + KAPASITAS ---
+
+  Widget _fieldLabel(String text) {
+    return RichText(
+      text: TextSpan(
+        text: '$text ',
+        style: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          color: Color(0xFF0F172A),
+        ),
+        children: const [
+          TextSpan(
+            text: '*',
+            style: TextStyle(
+              color: Color(0xFFEF4444),
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _loadJenisOrderList(String divisi) async {
+    if (!mounted) return;
+    setState(() => _isLoadingJo = true);
+    final repo = ref.read(permintaanHargaRepositoryProvider);
+    final list = await repo.getJenisOrderList(divisi);
+    if (!mounted || _selectedDivisi != divisi) return;
+    setState(() {
+      _joList = list;
+      _isLoadingJo = false;
+    });
+  }
+
+  void _scheduleKapasitasCheck() {
+    _kapasitasDebounce?.cancel();
+    if (_selectedDivisi != '4' || _tglKirim == null) {
+      if (_kapasitasInfo != null && mounted) {
+        setState(() => _kapasitasInfo = null);
+      }
+      return;
+    }
+    final seq = ++_kapasitasSeq;
+    final repo = ref.read(permintaanHargaRepositoryProvider);
+    final tanggal = DateFormat('yyyy-MM-dd').format(_tglKirim!);
+    final qty = _toNumCurrency(_qtyController.text);
+    final joKode = _joKode;
+    final proNomor = _praOrderNomor;
+    _kapasitasDebounce = Timer(const Duration(milliseconds: 400), () async {
+      final info = await repo.cekKapasitasTanggal(
+        divisi: '4',
+        tanggal: tanggal,
+        qty: qty,
+        joKode: joKode,
+        proNomor: proNomor,
+      );
+      if (!mounted || seq != _kapasitasSeq) return;
+      // Hasil null (gagal) tidak boleh mengganggu pengisian form.
+      setState(() => _kapasitasInfo = info);
+    });
+  }
+
+  Future<void> _pickTglKirim() async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final current = _tglKirim;
+    final initial = current ?? today;
+    final firstDate = (current != null && current.isBefore(today))
+        ? DateTime(current.year, current.month, current.day)
+        : today;
+    final lastDate = today.add(const Duration(days: 365));
+    final ymd = DateFormat('yyyy-MM-dd');
+
+    // Divisi 4: muat tanggal penuh (MELEBIHI) 92 hari ke depan dulu,
+    // lalu tanggal-tanggal itu tidak bisa dipilih di kalender.
+    Set<String> fullDates = {};
+    if (_selectedDivisi == '4') {
+      if (mounted) {
+        showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => const Center(child: CircularProgressIndicator()),
+        );
+      }
+      final repo = ref.read(permintaanHargaRepositoryProvider);
+      fullDates = await repo.getTanggalKapasitasPenuh(
+        divisi: _selectedDivisi,
+        startDate: ymd.format(firstDate),
+        endDate: ymd.format(today.add(const Duration(days: 92))),
+        qty: _toNumCurrency(_qtyController.text),
+        joKode: _joKode,
+        proNomor: _praOrderNomor,
+      );
+      if (mounted) Navigator.of(context).pop();
+    }
+    if (!mounted) return;
+
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial.isBefore(firstDate) ? firstDate : initial,
+      firstDate: firstDate,
+      lastDate: lastDate,
+      selectableDayPredicate: (day) {
+        // Tanggal yang sedang terpilih (mode edit) tetap boleh dipilih.
+        if (current != null &&
+            day.year == current.year &&
+            day.month == current.month &&
+            day.day == current.day) {
+          return true;
+        }
+        return !fullDates.contains(ymd.format(day));
+      },
+    );
+    if (picked != null && mounted) {
+      setState(
+        () => _tglKirim = DateTime(picked.year, picked.month, picked.day),
+      );
+      _scheduleKapasitasCheck();
+    }
+  }
+
+  String _jamText(double menit) {
+    return '${(menit.abs() / 60).round().toString()} jam';
+  }
+
+  Widget _buildKapasitasAlert() {
+    final info = _kapasitasInfo;
+    if (_selectedDivisi != '4' || info == null || !info.berlaku) {
+      return const SizedBox.shrink();
+    }
+    final per = info.periodeNomor;
+    final smvCatatan =
+        info.smvKosong && _toNumCurrency(_qtyController.text) > 0
+        ? 'SMV jenis order ini belum ada atau jenis order belum dipilih, beban order ini belum terhitung.'
+        : '';
+    late final Color bg;
+    late final Color border;
+    late final Color fg;
+    late final IconData icon;
+    late final String text;
+    final String catatan = smvCatatan.isEmpty ? '' : '\n$smvCatatan';
+    switch (info.status) {
+      case 'PERIODE_TIDAK_ADA':
+        bg = const Color(0xFFEFF6FF);
+        border = const Color(0xFFBFDBFE);
+        fg = const Color(0xFF1D4ED8);
+        icon = Icons.info_outline_rounded;
+        text =
+            'Belum ada periode Komitmen Kirim yang Open untuk tanggal ini, kapasitas belum bisa dicek.';
+      case 'KAPASITAS_BELUM_ADA':
+        bg = const Color(0xFFEFF6FF);
+        border = const Color(0xFFBFDBFE);
+        fg = const Color(0xFF1D4ED8);
+        icon = Icons.info_outline_rounded;
+        text =
+            'Kapasitas periode $per belum tersedia (data operator belum diisi).';
+      case 'MELEBIHI':
+        bg = const Color(0xFFFEF2F2);
+        border = const Color(0xFFFECACA);
+        fg = const Color(0xFFB91C1C);
+        icon = Icons.error_outline_rounded;
+        text =
+            'Kapasitas periode $per terlampaui: ${info.persenSesudah}% setelah order ini (sebelumnya ${info.persenSebelum}%), lewat ${_jamText(info.sisaMenit)}.$catatan';
+      case 'HAMPIR_PENUH':
+        bg = const Color(0xFFFFFBEB);
+        border = const Color(0xFFFDE68A);
+        fg = const Color(0xFFB45309);
+        icon = Icons.warning_amber_rounded;
+        text =
+            'Kapasitas periode $per hampir penuh: ${info.persenSesudah}% setelah order ini, sisa ${_jamText(info.sisaMenit)}.$catatan';
+      default: // AMAN
+        bg = const Color(0xFFF0FDF4);
+        border = const Color(0xFFBBF7D0);
+        fg = const Color(0xFF15803D);
+        icon = Icons.check_circle_outline_rounded;
+        text =
+            'Kapasitas periode $per masih cukup: ${info.persenSesudah}% setelah order ini, sisa ${_jamText(info.sisaMenit)}.$catatan';
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: border),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 16, color: fg),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                text,
+                style: TextStyle(fontSize: 12, color: fg, height: 1.35),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   // --- HELPER WIDGETS ---

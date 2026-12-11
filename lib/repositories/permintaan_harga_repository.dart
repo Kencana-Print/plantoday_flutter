@@ -430,4 +430,108 @@ class PermintaanHargaRepository {
       return [];
     }
   }
+
+  /// Daftar Jenis Order per divisi (endpoint lookup bersama MAP/SO).
+  Future<List<Map<String, String>>> getJenisOrderList(String divisi) async {
+    try {
+      final response = await _api.dio.get(
+        '/lookups/jenis-order',
+        queryParameters: {'divisi': divisi},
+      );
+      final data = response.data;
+      final rawList = data != null
+          ? (data['data'] is List
+              ? data['data'] as List
+              : (data['data'] is Map && data['data']['items'] is List
+                  ? data['data']['items'] as List
+                  : []))
+          : [];
+      return rawList.map((e) {
+        final m = e as Map;
+        return {
+          'kode': m['jo_kode']?.toString() ?? m['kode']?.toString() ?? '',
+          'nama': m['jo_nama']?.toString() ?? m['nama']?.toString() ?? '',
+        };
+      }).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Cek kapasitas satu tanggal (Divisi 4). Null bila gagal —
+  /// peringatan di form bersifat non-blocking seperti di Manksi.
+  Future<KapasitasTanggalInfo?> cekKapasitasTanggal({
+    required String divisi,
+    required String tanggal,
+    required int qty,
+    String joKode = '',
+    String proNomor = '',
+  }) async {
+    try {
+      final response = await _api.dio.get(
+        '/permintaan-harga/cek-kapasitas-tanggal',
+        queryParameters: {
+          'divisi': divisi,
+          'tanggal': tanggal,
+          'qty': qty,
+          'joKode': joKode,
+          'proNomor': proNomor,
+        },
+      );
+      final data = response.data;
+      if (data != null && data['data'] is Map) {
+        return KapasitasTanggalInfo.fromJson(
+          Map<String, dynamic>.from(data['data'] as Map),
+        );
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Daftar tanggal penuh (status MELEBIHI) dalam rentang, untuk
+  /// melarang pemilihan tanggal tersebut di date picker.
+  /// Set kosong bila gagal / bukan Divisi 4.
+  Future<Set<String>> getTanggalKapasitasPenuh({
+    required String divisi,
+    required String startDate,
+    required String endDate,
+    required int qty,
+    String joKode = '',
+    String proNomor = '',
+  }) async {
+    try {
+      final response = await _api.dio.get(
+        '/permintaan-harga/cek-kapasitas-rentang',
+        queryParameters: {
+          'divisi': divisi,
+          'startDate': startDate,
+          'endDate': endDate,
+          'qty': qty,
+          'joKode': joKode,
+          'proNomor': proNomor,
+        },
+      );
+      final data = response.data;
+      if (data != null && data['data'] is Map) {
+        final d = Map<String, dynamic>.from(data['data'] as Map);
+        final full = d['fullDates'];
+        if (full is List) {
+          return full.map((e) => e.toString()).toSet();
+        }
+        final days = d['days'];
+        if (days is List) {
+          return days
+              .whereType<Map>()
+              .where((e) => e['status']?.toString() == 'MELEBIHI')
+              .map((e) => e['tanggal'].toString())
+              .toSet();
+        }
+      }
+      return {};
+    } catch (_) {
+      return {};
+    }
+  }
 }

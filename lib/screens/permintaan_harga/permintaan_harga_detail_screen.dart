@@ -936,6 +936,25 @@ class _PermintaanHargaDetailScreenState
                                   ),
                                   fullWidth: true,
                                 ),
+                                const SizedBox(height: 10),
+                                _CompactCell(
+                                  label: 'Jenis Order',
+                                  value: _detail!.jenisOrder.isNotEmpty
+                                      ? '${_detail!.joKode} - ${_detail!.jenisOrder}'
+                                      : (_detail!.joKode.isNotEmpty
+                                            ? _detail!.joKode
+                                            : '-'),
+                                  fullWidth: true,
+                                ),
+                                const SizedBox(height: 10),
+                                _CompactCell(
+                                  label: 'Tgl Rencana Kirim',
+                                  value: _detail!.tglKirim.isNotEmpty
+                                      ? _formatDate(_detail!.tglKirim)
+                                      : '-',
+                                  highlight: true,
+                                  fullWidth: true,
+                                ),
                               ],
                             ),
                             const SizedBox(height: 12),

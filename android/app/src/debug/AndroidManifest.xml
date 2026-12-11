@@ -4,4 +4,7 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Debug saja: izinkan HTTP ke Backend LAN lokal (http://192.168.1.122:3001)
+         dari tablet fisik. Production (main manifest) tetap HTTPS. -->
+    <application android:usesCleartextTraffic="true"/>
 </manifest>

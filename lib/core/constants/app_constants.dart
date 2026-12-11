@@ -2,9 +2,16 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 class ApiConfig {
-  static String get baseUrl =>
-      dotenv.env['API_BASE_URL'] ??
-      const String.fromEnvironment('API_BASE_URL');
+  // Dart-define (compile-time) didahulukan dari .env bundled.
+  // Ini memungkinkan build production memakai
+  // --dart-define=API_BASE_URL=https://ptd.manksi.com/api
+  // walaupun .env lokal berisi alamat LAN untuk debug tablet.
+  // Tanpa define, String.fromEnvironment bernilai '' sehingga fallback ke .env.
+  static String get baseUrl {
+    const defined = String.fromEnvironment('API_BASE_URL');
+    if (defined.isNotEmpty) return defined;
+    return dotenv.env['API_BASE_URL'] ?? '';
+  }
 
   // Auth & User
   static const String login = '/login';

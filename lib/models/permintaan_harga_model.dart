@@ -94,6 +94,9 @@ class PermintaanHargaDetail {
   final String gambar1Url;
   final String gambar2Url;
   final String workshop;
+  final String joKode;
+  final String jenisOrder;
+  final String tglKirim;
   final String dateOrder;
   final String createdAtFmt;
   final String keterangan;
@@ -137,6 +140,9 @@ class PermintaanHargaDetail {
     this.gambar1Url = '',
     this.gambar2Url = '',
     this.workshop = '',
+    this.joKode = '',
+    this.jenisOrder = '',
+    this.tglKirim = '',
     this.dateOrder = '',
     this.createdAtFmt = '',
     this.keterangan = '',
@@ -522,6 +528,18 @@ class PermintaanHargaDetail {
           json['gambar2']?.toString() ??
           '',
       workshop: json['mh_workshop']?.toString() ?? '',
+      joKode:
+          json['mh_jo_kode']?.toString() ?? json['JoKode']?.toString() ?? '',
+      jenisOrder:
+          json['JenisOrderNama']?.toString() ??
+          json['jo_nama']?.toString() ??
+          json['JenisOrder']?.toString() ??
+          '',
+      tglKirim:
+          json['mh_tgl_kirim_str']?.toString() ??
+          json['mh_tgl_kirim']?.toString() ??
+          json['TglKirim']?.toString() ??
+          '',
       dateOrder: json['mh_dateorder']?.toString() ?? '',
       createdAtFmt:
           json['created_at_fmt']?.toString() ??
@@ -554,6 +572,48 @@ class PermintaanHargaDetail {
           0.0,
       kalkulasiDetail: kalDetail,
       rawJson: json,
+    );
+  }
+}
+
+/// Hasil cek kapasitas tanggal (Divisi 4) — porting respons
+/// `cekKapasitasTanggal` Manksi (PPIC Penjadwalan).
+/// status: TIDAK_BERLAKU | PERIODE_TIDAK_ADA | KAPASITAS_BELUM_ADA |
+/// AMAN | HAMPIR_PENUH | MELEBIHI
+class KapasitasTanggalInfo {
+  final String status;
+  final String periodeNomor;
+  final double persenSebelum;
+  final double persenSesudah;
+  final double sisaMenit;
+  final bool smvKosong;
+
+  const KapasitasTanggalInfo({
+    this.status = 'TIDAK_BERLAKU',
+    this.periodeNomor = '',
+    this.persenSebelum = 0,
+    this.persenSesudah = 0,
+    this.sisaMenit = 0,
+    this.smvKosong = false,
+  });
+
+  bool get isMelebihi => status == 'MELEBIHI';
+  bool get isHampirPenuh => status == 'HAMPIR_PENUH';
+  bool get isAman => status == 'AMAN';
+  bool get berlaku =>
+      isAman || isHampirPenuh || isMelebihi;
+
+  factory KapasitasTanggalInfo.fromJson(Map<String, dynamic> json) {
+    final periode = json['periode'];
+    return KapasitasTanggalInfo(
+      status: json['status']?.toString() ?? 'TIDAK_BERLAKU',
+      periodeNomor: periode is Map
+          ? (periode['nomor']?.toString() ?? '')
+          : '',
+      persenSebelum: (json['persenSebelum'] as num?)?.toDouble() ?? 0,
+      persenSesudah: (json['persenSesudah'] as num?)?.toDouble() ?? 0,
+      sisaMenit: (json['sisaMenit'] as num?)?.toDouble() ?? 0,
+      smvKosong: json['smvKosong'] == true,
     );
   }
 }
