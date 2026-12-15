@@ -92,7 +92,6 @@ class PermintaanHargaDetail {
   final String proNomor;
   final String gambarUrl;
   final String gambar1Url;
-  final String gambar2Url;
   final String workshop;
   final String joKode;
   final String jenisOrder;
@@ -138,7 +137,6 @@ class PermintaanHargaDetail {
     this.proNomor = '',
     this.gambarUrl = '',
     this.gambar1Url = '',
-    this.gambar2Url = '',
     this.workshop = '',
     this.joKode = '',
     this.jenisOrder = '',
@@ -518,14 +516,6 @@ class PermintaanHargaDetail {
           json['image1']?.toString() ??
           json['mh_gambar1']?.toString() ??
           json['gambar1']?.toString() ??
-          '',
-      gambar2Url:
-          json['gambar_2_url']?.toString() ??
-          json['gambar2_url']?.toString() ??
-          json['img2']?.toString() ??
-          json['image2']?.toString() ??
-          json['mh_gambar2']?.toString() ??
-          json['gambar2']?.toString() ??
           '',
       workshop: json['mh_workshop']?.toString() ?? '',
       joKode:

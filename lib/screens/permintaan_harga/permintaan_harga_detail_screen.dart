@@ -388,7 +388,6 @@ class _PermintaanHargaDetailScreenState
   PermintaanHargaDetail? _detail;
   bool _isLoading = false;
   bool _image1Error = false;
-  bool _image2Error = false;
   int _fetchTimestamp = DateTime.now().millisecondsSinceEpoch;
 
   @override
@@ -401,7 +400,6 @@ class _PermintaanHargaDetailScreenState
     setState(() {
       _isLoading = true;
       _image1Error = false;
-      _image2Error = false;
       _fetchTimestamp = DateTime.now().millisecondsSinceEpoch;
     });
     final repo = ref.read(permintaanHargaRepositoryProvider);
@@ -543,34 +541,22 @@ class _PermintaanHargaDetailScreenState
     return false;
   }
 
-  String? _resolveImageUrl(int index) {
+  String? _resolveImageUrl() {
     if (_detail == null) return null;
 
     final json = _detail!.rawJson ?? {};
-    final candidates = index == 1
-        ? [
-            json['gambar_1_url'],
-            json['gambar1_url'],
-            json['img1'],
-            json['image1'],
-            json['mh_gambar1'],
-            json['gambar1'],
-            json['mh_img1'],
-            json['mh_image1'],
-            _detail!.gambar1Url,
-            _detail!.gambarUrl,
-          ]
-        : [
-            json['gambar_2_url'],
-            json['gambar2_url'],
-            json['img2'],
-            json['image2'],
-            json['mh_gambar2'],
-            json['gambar2'],
-            json['mh_img2'],
-            json['mh_image2'],
-            _detail!.gambar2Url,
-          ];
+    final candidates = [
+      json['gambar_1_url'],
+      json['gambar1_url'],
+      json['img1'],
+      json['image1'],
+      json['mh_gambar1'],
+      json['gambar1'],
+      json['mh_img1'],
+      json['mh_image1'],
+      _detail!.gambar1Url,
+      _detail!.gambarUrl,
+    ];
 
     String? picked;
     for (final c in candidates) {
@@ -617,10 +603,8 @@ class _PermintaanHargaDetailScreenState
     final statusMeta = _statusBadgeStyle(statusNorm);
     final statusDesc = _getStatusDescription(statusNorm);
 
-    final img1 = _resolveImageUrl(1);
-    final img2 = _resolveImageUrl(2);
+    final img1 = _resolveImageUrl();
     final showImage1 = img1 != null && !_image1Error;
-    final showImage2 = img2 != null && !_image2Error;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF7F9FF),
@@ -1127,42 +1111,14 @@ class _PermintaanHargaDetailScreenState
                             const SizedBox(height: 12),
 
                             // CARD 5: LAMPIRAN FOTO PRODUK
-                            if (showImage1 || showImage2)
+                            if (showImage1)
                               _buildCardSection(
                                 title: 'Lampiran Foto Produk',
                                 children: [
-                                  if (showImage1 && showImage2)
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: _buildImageThumbnail(
-                                            title: 'Foto Contoh 1',
-                                            imageUrl: img1,
-                                            slot: 1,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Expanded(
-                                          child: _buildImageThumbnail(
-                                            title: 'Foto Contoh 2',
-                                            imageUrl: img2,
-                                            slot: 2,
-                                          ),
-                                        ),
-                                      ],
-                                    )
-                                  else if (showImage1)
-                                    _buildImageThumbnail(
-                                      title: 'Foto Contoh 1',
-                                      imageUrl: img1,
-                                      slot: 1,
-                                    )
-                                  else
-                                    _buildImageThumbnail(
-                                      title: 'Foto Contoh 2',
-                                      imageUrl: img2,
-                                      slot: 2,
-                                    ),
+                                  _buildImageThumbnail(
+                                    title: 'Foto Contoh',
+                                    imageUrl: img1,
+                                  ),
                                 ],
                               )
                             else
@@ -1290,7 +1246,6 @@ class _PermintaanHargaDetailScreenState
   Widget _buildImageThumbnail({
     required String title,
     required String? imageUrl,
-    required int slot,
   }) {
     if (imageUrl == null || imageUrl.isEmpty) {
       return const SizedBox.shrink();
@@ -1321,8 +1276,7 @@ class _PermintaanHargaDetailScreenState
                     WidgetsBinding.instance.addPostFrameCallback((_) {
                       if (mounted) {
                         setState(() {
-                          if (slot == 1) _image1Error = true;
-                          if (slot == 2) _image2Error = true;
+                          _image1Error = true;
                         });
                       }
                     });

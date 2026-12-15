@@ -69,3 +69,5 @@ deploy/
 
 \deploy-mobile.ps1
 \deploy-web.ps1
+\deploy-web-backup.ps1
+nginx/
