@@ -1,9 +1,11 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import '../core/constants/app_constants.dart';
 import '../core/constants/asset_constants.dart';
 import '../models/penawaran_model.dart';
 
@@ -13,7 +15,46 @@ enum PenawaranPdfTemplateKey {
   madaniProduction,
 }
 
+/// Pilihan kolom "Desain", tinggi gambarnya sama dengan cetakan Manksi.
+enum PenawaranPdfImage {
+  none(0),
+  horizontal(60),
+  vertical(110);
+
+  const PenawaranPdfImage(this.maxHeight);
+  final double maxHeight;
+}
+
+typedef PenawaranImageLoader = Future<Uint8List> Function(String url);
+
 class PenawaranPdfService {
+  static Future<Uint8List> _downloadImage(String url) async {
+    final full = url.startsWith('http') ? url : '${ApiConfig.imageBaseUrl}$url';
+    final res = await Dio().get<List<int>>(
+      full,
+      options: Options(
+        responseType: ResponseType.bytes,
+        receiveTimeout: const Duration(seconds: 15),
+      ),
+    );
+    return Uint8List.fromList(res.data!);
+  }
+
+  /// Gambar yang gagal dimuat dikosongkan, PDF tetap dibuat.
+  static Future<List<pw.ImageProvider?>> _loadImages(
+    List<PenawaranDetailItem> details,
+    PenawaranImageLoader loader,
+  ) => Future.wait(
+    details.map((item) async {
+      if (item.gambarUrl.isEmpty) return null;
+      try {
+        return pw.MemoryImage(await loader(item.gambarUrl));
+      } catch (_) {
+        return null;
+      }
+    }),
+  );
+
   static const _kShortMonths = [
     'Jan',
     'Feb',
@@ -217,7 +258,37 @@ class PenawaranPdfService {
   static Future<void> exportPenawaran({
     required PenawaranHeader header,
     required List<PenawaranDetailItem> details,
+    PenawaranPdfImage imageMode = PenawaranPdfImage.none,
   }) async {
+    final pdfBytes = await buildPdf(
+      header: header,
+      details: details,
+      imageMode: imageMode,
+    );
+    final safeName = header.nomor.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+
+    if (kIsWeb) {
+      await Printing.sharePdf(
+        bytes: pdfBytes,
+        filename: 'Penawaran_$safeName.pdf',
+      );
+    } else {
+      await Printing.layoutPdf(
+        onLayout: (PdfPageFormat format) async => pdfBytes,
+        name: 'Penawaran_$safeName.pdf',
+      );
+    }
+  }
+
+  static Future<Uint8List> buildPdf({
+    required PenawaranHeader header,
+    required List<PenawaranDetailItem> details,
+    PenawaranPdfImage imageMode = PenawaranPdfImage.none,
+    PenawaranImageLoader imageLoader = _downloadImage,
+  }) async {
+    final images = imageMode == PenawaranPdfImage.none
+        ? const <pw.ImageProvider?>[]
+        : await _loadImages(details, imageLoader);
     // 1. Muat font Unicode (Roboto / OpenSans)
     pw.Font? regularFont;
     pw.Font? boldFont;
@@ -388,10 +459,13 @@ class PenawaranPdfService {
             pw.SizedBox(height: 6),
 
             // 4. TABEL RINCIAN BARANG
-            _buildGridTable(
+            // Tabel harus anak langsung MultiPage supaya bisa pindah halaman.
+            ..._buildGridTable(
               details: details,
               grandTotal: grandTotal > 0 ? grandTotal : header.nominal,
               cetakTotal: header.cetakTotal,
+              imageMode: imageMode,
+              images: images,
             ),
 
             // 5. TAX NOTE (Jika ada)
@@ -703,20 +777,7 @@ class PenawaranPdfService {
       ),
     );
 
-    final safeName = header.nomor.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
-    final pdfBytes = await pdf.save();
-
-    if (kIsWeb) {
-      await Printing.sharePdf(
-        bytes: pdfBytes,
-        filename: 'Penawaran_$safeName.pdf',
-      );
-    } else {
-      await Printing.layoutPdf(
-        onLayout: (PdfPageFormat format) async => pdfBytes,
-        name: 'Penawaran_$safeName.pdf',
-      );
-    }
+    return pdf.save();
   }
 
   // --- TEMPLATE KOP: KENCANA PRINT ---
@@ -1130,39 +1191,49 @@ class PenawaranPdfService {
   }
 
   // --- GRID TABLE ---
-  static pw.Widget _buildGridTable({
+  static List<pw.Widget> _buildGridTable({
     required List<PenawaranDetailItem> details,
     required double grandTotal,
     required int cetakTotal,
+    required PenawaranPdfImage imageMode,
+    required List<pw.ImageProvider?> images,
   }) {
     const totalColWidth = 76.0;
+    const imageColWidth = 120.0;
+    final withImage = imageMode != PenawaranPdfImage.none;
 
-    return pw.Column(
-      children: [
+    return [
         pw.Table(
           border: pw.TableBorder.all(color: PdfColors.black, width: 0.7),
-          columnWidths: const {
-            0: pw.FixedColumnWidth(22), // No
-            1: pw.FlexColumnWidth(3.0), // Nama
-            2: pw.FlexColumnWidth(2.0), // Bahan
-            3: pw.FlexColumnWidth(1.5), // Ukuran
-            4: pw.FixedColumnWidth(34), // Satuan
-            5: pw.FixedColumnWidth(36), // Qty
-            6: pw.FixedColumnWidth(66), // Harga
-            7: pw.FixedColumnWidth(totalColWidth), // Total
+          // Mode gambar: Bahan dan Ukuran pindah ke bawah Nama, seperti Manksi.
+          columnWidths: {
+            for (final (i, width) in <pw.TableColumnWidth>[
+              const pw.FixedColumnWidth(22), // No
+              const pw.FlexColumnWidth(3.0), // Nama
+              if (!withImage) const pw.FlexColumnWidth(2.0), // Bahan
+              if (!withImage) const pw.FlexColumnWidth(1.5), // Ukuran
+              const pw.FixedColumnWidth(34), // Satuan
+              const pw.FixedColumnWidth(36), // Qty
+              const pw.FixedColumnWidth(66), // Harga
+              const pw.FixedColumnWidth(totalColWidth), // Total
+              if (withImage) const pw.FixedColumnWidth(imageColWidth), // Desain
+            ].indexed)
+              i: width,
           },
           children: [
             // Header Table
             pw.TableRow(
+              repeat: true,
               children: [
                 _buildTableCell('No', isHeader: true, align: pw.TextAlign.left),
                 _buildTableCell('Nama', isHeader: true),
-                _buildTableCell('Bahan', isHeader: true),
-                _buildTableCell('Ukuran', isHeader: true),
+                if (!withImage) _buildTableCell('Bahan', isHeader: true),
+                if (!withImage) _buildTableCell('Ukuran', isHeader: true),
                 _buildTableCell('Satuan', isHeader: true),
                 _buildTableCell('Qty', isHeader: true, align: pw.TextAlign.right),
                 _buildTableCell('Harga', isHeader: true, align: pw.TextAlign.right),
                 _buildTableCell('Total', isHeader: true, align: pw.TextAlign.right),
+                if (withImage) _buildTableCell('Desain', isHeader: true),
               ],
             ),
             // Item Rows
@@ -1173,13 +1244,8 @@ class PenawaranPdfService {
                     'Tidak ada detail item.',
                     align: pw.TextAlign.center,
                   ),
-                  _buildTableCell(''),
-                  _buildTableCell(''),
-                  _buildTableCell(''),
-                  _buildTableCell(''),
-                  _buildTableCell(''),
-                  _buildTableCell(''),
-                  _buildTableCell(''),
+                  for (var i = 0; i < (withImage ? 6 : 7); i++)
+                    _buildTableCell(''),
                 ],
               )
             else
@@ -1193,9 +1259,18 @@ class PenawaranPdfService {
                 return pw.TableRow(
                   children: [
                     _buildTableCell('$index.', align: pw.TextAlign.right),
-                    _buildTableCell(item.namaBarang),
-                    _buildTableCell(item.bahan.isNotEmpty ? item.bahan : '-'),
-                    _buildTableCell(dimen),
+                    _buildTableCell(
+                      withImage
+                          ? [
+                              item.namaBarang,
+                              if (item.bahan.isNotEmpty) 'Bahan : ${item.bahan}',
+                              if (dimen != '-') 'Ukuran : $dimen',
+                            ].join('\n')
+                          : item.namaBarang,
+                    ),
+                    if (!withImage)
+                      _buildTableCell(item.bahan.isNotEmpty ? item.bahan : '-'),
+                    if (!withImage) _buildTableCell(dimen),
                     _buildTableCell(item.satuan.isNotEmpty ? item.satuan : '-'),
                     _buildTableCell(
                       _formatNumber(item.qty),
@@ -1209,6 +1284,24 @@ class PenawaranPdfService {
                       _formatNumber(item.total),
                       align: pw.TextAlign.right,
                     ),
+                    if (withImage)
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.all(4),
+                        child: images[entry.key] == null
+                            ? pw.SizedBox()
+                            : pw.Center(
+                                child: pw.ConstrainedBox(
+                                  constraints: pw.BoxConstraints(
+                                    maxWidth: imageColWidth - 8,
+                                    maxHeight: imageMode.maxHeight,
+                                  ),
+                                  child: pw.Image(
+                                    images[entry.key]!,
+                                    fit: pw.BoxFit.contain,
+                                  ),
+                                ),
+                              ),
+                      ),
                   ],
                 );
               }),
@@ -1223,9 +1316,10 @@ class PenawaranPdfService {
               bottom: pw.BorderSide(color: PdfColors.black, width: 0.7),
               verticalInside: pw.BorderSide(color: PdfColors.black, width: 0.7),
             ),
-            columnWidths: const {
-              0: pw.FlexColumnWidth(1.0),
-              1: pw.FixedColumnWidth(totalColWidth),
+            columnWidths: {
+              0: const pw.FlexColumnWidth(1.0),
+              1: const pw.FixedColumnWidth(totalColWidth),
+              if (withImage) 2: const pw.FixedColumnWidth(imageColWidth),
             },
             children: [
               pw.TableRow(
@@ -1258,12 +1352,12 @@ class PenawaranPdfService {
                       ),
                     ),
                   ),
+                  if (withImage) pw.SizedBox(),
                 ],
               ),
             ],
           ),
-      ],
-    );
+    ];
   }
 
   static pw.Widget _buildMetaRow(

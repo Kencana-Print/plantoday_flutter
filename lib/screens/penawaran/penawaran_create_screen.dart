@@ -12,6 +12,10 @@ import '../../repositories/penawaran_repository.dart';
 import '../../widgets/customer_picker_modal.dart';
 import '../../widgets/ui/app_button.dart';
 import '../../widgets/ui/app_card.dart';
+import '../../widgets/web_safe_network_image.dart';
+import '../../core/constants/app_constants.dart';
+import 'package:image_picker/image_picker.dart';
+import '../../core/utils/image_compress_helper.dart';
 
 String _formatRibuan(num value) {
   return NumberFormat('#,###', 'id_ID').format(value.toInt());
@@ -54,6 +58,8 @@ class DraftDetailItem {
   final TextEditingController hargaController;
 
   String noPermintaan = '';
+  String gambarUrl = '';
+  String gambar = '';
   String nomorKalkulasi = '';
   String ketKalkulasi = '';
   double hargaKalkulasi = 0.0;
@@ -218,6 +224,8 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
               : '1';
           it.hargaController.text = d.harga > 0 ? _formatRibuan(d.harga) : '0';
           it.noPermintaan = d.minta;
+          it.gambarUrl = d.gambarUrl;
+          it.gambar = d.gambar;
           it.hargaKalkulasi = d.hargaKalkulasi;
           it.nomorKalkulasi = d.nomorKalkulasi;
           it.ketKalkulasi = d.ketKalkulasi;
@@ -230,6 +238,52 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
       _selectedSalesKode = user?.salesKode ?? user?.kode ?? '';
       _selectedSalesNama = user?.nama ?? '';
       _items.add(DraftDetailItem());
+    }
+  }
+
+  bool _isUploadingGambar = false;
+
+  Future<void> _gantiGambar(DraftDetailItem item) async {
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (value, icon, label) in const [
+              (ImageSource.camera, Icons.photo_camera_rounded, 'Kamera'),
+              (ImageSource.gallery, Icons.photo_library_rounded, 'Galeri'),
+            ])
+              ListTile(
+                leading: Icon(icon),
+                title: Text(label),
+                onTap: () => Navigator.pop(ctx, value),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+
+    setState(() => _isUploadingGambar = true);
+    try {
+      final picked = await ImageCompressHelper.pickAndCompress(
+        ImagePicker(),
+        source: source,
+      );
+      if (picked == null || !mounted) return;
+      final result = await ref
+          .read(penawaranRepositoryProvider)
+          .uploadGambar(picked.bytes, picked.name);
+      if (!mounted) return;
+      setState(() {
+        item.gambar = result['gambar']?.toString() ?? '';
+        item.gambarUrl = result['gambar_url']?.toString() ?? '';
+      });
+    } catch (e) {
+      if (mounted) AppToast.error(context, 'Gagal mengupload gambar: $e');
+    } finally {
+      if (mounted) setState(() => _isUploadingGambar = false);
     }
   }
 
@@ -591,6 +645,9 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
                                 final target = _items[rowIndex];
                                 setState(() {
                                   target.noPermintaan = nomor;
+                                  target.gambar = '';
+                                  target.gambarUrl =
+                                      item['gambar_url']?.toString() ?? '';
                                   target.namaBarangController.text = namaBarang;
                                   target.bahanController.text = bahan;
                                   target.ukuranController.text = ukuran;
@@ -801,6 +858,7 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
         'qty': q,
         'harga': h,
         'minta': it.noPermintaan.trim(),
+        if (it.gambar.isNotEmpty) 'gambar': it.gambar,
       };
     }).toList();
 
@@ -1528,6 +1586,32 @@ class _PenawaranCreateScreenState extends ConsumerState<PenawaranCreateScreen> {
                                 const SizedBox(height: 8),
                                 _buildKalkulasiHint(it, currencyFormat),
                               ],
+                              if (it.gambarUrl.isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                WebSafeNetworkImage(
+                                  key: ValueKey(it.gambarUrl),
+                                  imageUrl:
+                                      '${ApiConfig.imageBaseUrl}${it.gambarUrl}',
+                                  height: 110,
+                                  width: double.infinity,
+                                  fit: BoxFit.contain,
+                                  missingBuilder: (_) => const SizedBox.shrink(),
+                                ),
+                              ],
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: TextButton.icon(
+                                  onPressed: _isUploadingGambar
+                                      ? null
+                                      : () => _gantiGambar(it),
+                                  icon: const Icon(Icons.image_rounded, size: 18),
+                                  label: Text(
+                                    it.gambarUrl.isEmpty
+                                        ? 'Upload Gambar'
+                                        : 'Ganti Gambar',
+                                  ),
+                                ),
+                              ),
                             ],
                           ),
                         ),

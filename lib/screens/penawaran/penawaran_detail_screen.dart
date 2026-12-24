@@ -449,11 +449,31 @@ class _PenawaranDetailScreenState extends ConsumerState<PenawaranDetailScreen> {
       return;
     }
 
+    final imageMode = await showDialog<PenawaranPdfImage>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Cetak dengan gambar desain?'),
+        children: [
+          for (final (mode, label) in const [
+            (PenawaranPdfImage.none, 'Tanpa gambar'),
+            (PenawaranPdfImage.horizontal, 'Gambar horizontal'),
+            (PenawaranPdfImage.vertical, 'Gambar vertikal'),
+          ])
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, mode),
+              child: Text(label),
+            ),
+        ],
+      ),
+    );
+    if (imageMode == null || !mounted) return;
+
     setState(() => _isExportingPdf = true);
     try {
       await PenawaranPdfService.exportPenawaran(
         header: header,
         details: _details,
+        imageMode: imageMode,
       );
     } catch (e) {
       if (mounted) {

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/network/api_client.dart';
@@ -15,6 +17,22 @@ class PenawaranRepository {
   final ApiClient _api;
 
   PenawaranRepository(this._api);
+
+  /// Upload gambar satu baris. Hasil: `gambar` (disimpan) dan `gambar_url`.
+  Future<Map<String, dynamic>> uploadGambar(Uint8List bytes, String name) async {
+    final isPng = bytes.length > 1 && bytes[0] == 0x89 && bytes[1] == 0x50;
+    final response = await _api.dio.post(
+      '/penawaran/upload-gambar',
+      data: FormData.fromMap({
+        'gambar': MultipartFile.fromBytes(
+          bytes,
+          filename: name,
+          contentType: DioMediaType('image', isPng ? 'png' : 'jpeg'),
+        ),
+      }),
+    );
+    return Map<String, dynamic>.from(response.data['data'] as Map);
+  }
 
   Future<List<PenawaranListItem>> getPenawaranList({
     String? startDate,

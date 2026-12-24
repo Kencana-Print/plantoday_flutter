@@ -196,6 +196,8 @@ class PenawaranDetailItem {
   final double hargaKalkulasi;
   final String nomorKalkulasi;
   final String ketKalkulasi;
+  final String gambarUrl;
+  final String gambar;
 
   const PenawaranDetailItem({
     required this.id,
@@ -216,6 +218,8 @@ class PenawaranDetailItem {
     this.hargaKalkulasi = 0.0,
     this.nomorKalkulasi = '',
     this.ketKalkulasi = '',
+    this.gambarUrl = '',
+    this.gambar = '',
   });
 
   factory PenawaranDetailItem.fromJson(Map<String, dynamic> json) {
@@ -240,6 +244,8 @@ class PenawaranDetailItem {
       hargaKalkulasi: (json['harga_kalkulasi'] as num?)?.toDouble() ?? 0.0,
       nomorKalkulasi: json['nomor_kalkulasi']?.toString() ?? '',
       ketKalkulasi: json['ket_kalkulasi']?.toString() ?? '',
+      gambarUrl: json['gambar_url']?.toString() ?? '',
+      gambar: json['gambar']?.toString() ?? '',
     );
   }
 }
