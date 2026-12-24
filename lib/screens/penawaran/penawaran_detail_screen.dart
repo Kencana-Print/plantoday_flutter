@@ -3,12 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/constants/app_constants.dart';
 import '../../core/utils/app_toast.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../models/penawaran_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../repositories/penawaran_repository.dart';
 import '../../services/penawaran_pdf_service.dart';
+import '../../widgets/web_safe_network_image.dart';
 
 const _kShortMonths = [
   'Jan',
@@ -449,31 +451,30 @@ class _PenawaranDetailScreenState extends ConsumerState<PenawaranDetailScreen> {
       return;
     }
 
-    final imageMode = await showDialog<PenawaranPdfImage>(
+    final withImage = await showDialog<bool>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: const Text('Cetak dengan gambar desain?'),
+        title: const Text('Pilihan cetak'),
         children: [
-          for (final (mode, label) in const [
-            (PenawaranPdfImage.none, 'Tanpa gambar'),
-            (PenawaranPdfImage.horizontal, 'Gambar horizontal'),
-            (PenawaranPdfImage.vertical, 'Gambar vertikal'),
+          for (final (value, label) in const [
+            (true, 'Dengan Gambar'),
+            (false, 'Tanpa Gambar'),
           ])
             SimpleDialogOption(
-              onPressed: () => Navigator.pop(ctx, mode),
+              onPressed: () => Navigator.pop(ctx, value),
               child: Text(label),
             ),
         ],
       ),
     );
-    if (imageMode == null || !mounted) return;
+    if (withImage == null || !mounted) return;
 
     setState(() => _isExportingPdf = true);
     try {
       await PenawaranPdfService.exportPenawaran(
         header: header,
         details: _details,
-        imageMode: imageMode,
+        withImage: withImage,
       );
     } catch (e) {
       if (mounted) {
@@ -1018,6 +1019,18 @@ class _PenawaranDetailScreenState extends ConsumerState<PenawaranDetailScreen> {
               fontWeight: FontWeight.w500,
             ),
           ),
+
+          if (item.gambarUrl.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            WebSafeNetworkImage(
+              key: ValueKey(item.gambarUrl),
+              imageUrl: '${ApiConfig.imageBaseUrl}${item.gambarUrl}',
+              height: 160,
+              width: double.infinity,
+              fit: BoxFit.contain,
+              missingBuilder: (_) => const SizedBox.shrink(),
+            ),
+          ],
 
           // Total
           const SizedBox(height: 8),

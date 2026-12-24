@@ -28,13 +28,13 @@ void main() {
       }),
   ];
 
-  for (final mode in PenawaranPdfImage.values) {
-    test('PDF jadi untuk mode ${mode.name} walau ada gambar gagal', () async {
+  for (final withImage in [false, true]) {
+    test('PDF jadi (gambar: $withImage) walau ada gambar gagal', () async {
       final asked = <String>[];
       final bytes = await PenawaranPdfService.buildPdf(
         header: header,
         details: details,
-        imageMode: mode,
+        withImage: withImage,
         imageLoader: (url) async {
           asked.add(url);
           if (url.endsWith('=1')) throw Exception('404');
@@ -42,7 +42,7 @@ void main() {
         },
       );
       expect(utf8.decode(bytes.sublist(0, 4)), '%PDF');
-      expect(asked.length, mode == PenawaranPdfImage.none ? 0 : 24);
+      expect(asked.length, withImage ? 24 : 0);
     });
   }
 }

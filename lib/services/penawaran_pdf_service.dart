@@ -15,16 +15,6 @@ enum PenawaranPdfTemplateKey {
   madaniProduction,
 }
 
-/// Pilihan kolom "Desain", tinggi gambarnya sama dengan cetakan Manksi.
-enum PenawaranPdfImage {
-  none(0),
-  horizontal(60),
-  vertical(110);
-
-  const PenawaranPdfImage(this.maxHeight);
-  final double maxHeight;
-}
-
 typedef PenawaranImageLoader = Future<Uint8List> Function(String url);
 
 class PenawaranPdfService {
@@ -258,12 +248,12 @@ class PenawaranPdfService {
   static Future<void> exportPenawaran({
     required PenawaranHeader header,
     required List<PenawaranDetailItem> details,
-    PenawaranPdfImage imageMode = PenawaranPdfImage.none,
+    bool withImage = false,
   }) async {
     final pdfBytes = await buildPdf(
       header: header,
       details: details,
-      imageMode: imageMode,
+      withImage: withImage,
     );
     final safeName = header.nomor.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
 
@@ -283,12 +273,12 @@ class PenawaranPdfService {
   static Future<Uint8List> buildPdf({
     required PenawaranHeader header,
     required List<PenawaranDetailItem> details,
-    PenawaranPdfImage imageMode = PenawaranPdfImage.none,
+    bool withImage = false,
     PenawaranImageLoader imageLoader = _downloadImage,
   }) async {
-    final images = imageMode == PenawaranPdfImage.none
-        ? const <pw.ImageProvider?>[]
-        : await _loadImages(details, imageLoader);
+    final images = withImage
+        ? await _loadImages(details, imageLoader)
+        : const <pw.ImageProvider?>[];
     // 1. Muat font Unicode (Roboto / OpenSans)
     pw.Font? regularFont;
     pw.Font? boldFont;
@@ -464,7 +454,7 @@ class PenawaranPdfService {
               details: details,
               grandTotal: grandTotal > 0 ? grandTotal : header.nominal,
               cetakTotal: header.cetakTotal,
-              imageMode: imageMode,
+              withImage: withImage,
               images: images,
             ),
 
@@ -1195,12 +1185,11 @@ class PenawaranPdfService {
     required List<PenawaranDetailItem> details,
     required double grandTotal,
     required int cetakTotal,
-    required PenawaranPdfImage imageMode,
+    required bool withImage,
     required List<pw.ImageProvider?> images,
   }) {
     const totalColWidth = 76.0;
     const imageColWidth = 120.0;
-    final withImage = imageMode != PenawaranPdfImage.none;
 
     return [
         pw.Table(
@@ -1293,7 +1282,7 @@ class PenawaranPdfService {
                                 child: pw.ConstrainedBox(
                                   constraints: pw.BoxConstraints(
                                     maxWidth: imageColWidth - 8,
-                                    maxHeight: imageMode.maxHeight,
+                                    maxHeight: 110, // sama dengan cetakan vertikal Manksi
                                   ),
                                   child: pw.Image(
                                     images[entry.key]!,
