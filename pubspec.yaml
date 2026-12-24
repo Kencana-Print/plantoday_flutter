@@ -2,7 +2,7 @@ name: plantoday_flutter
 description: "PlanToday - Sales Management"
 publish_to: "none"
 
-version: 1.5.0+50 # Naikkan setiap kali ada update
+version: 1.5.1+51 # Naikkan setiap kali ada update
 
 environment:
     sdk: ^3.12.1
